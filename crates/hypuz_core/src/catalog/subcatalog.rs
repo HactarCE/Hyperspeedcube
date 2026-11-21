@@ -168,4 +168,13 @@ impl<T: CatalogObject> SubCatalog<T> {
             inner: request_inner,
         })
     }
+
+    /// Returns the result for an ID if it has been built, or `None` if it is
+    /// still being built or does not exist.
+    ///
+    /// Unlike [`Self::get_cache_entry()`], this does not create a request, so
+    /// it does not keep an in-progress build alive.
+    pub(super) fn try_get_result(&self, id: &CatalogId) -> Option<CatalogResult<T>> {
+        self.cache.lock().get(&id.to_string())?.as_done().cloned()
+    }
 }

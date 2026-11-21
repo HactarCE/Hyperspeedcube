@@ -5,7 +5,7 @@
 //! - [`Request`] — appears in the public API
 //! - [`RequestInner`] — enum to handle the case of an already-completed request
 //! - [`GenericRequest`] — struct containing an `Arc` to allow cheap cloning
-//! - [`GenericRequestData`] — allows waiting and tracks cancelation
+//! - [`GenericRequestData`] — allows waiting and tracks cancellation
 //! - [`GenericRequestState`] — shared mutable state (subrequests, diagnostics)
 //!
 //! If you are trying to get your bearings, read the documentation for each of
@@ -170,7 +170,7 @@ impl<T: CatalogObject> Request<T> {
             } => {
                 let id = self.requested_id;
                 let waiter = generic_request.data.waiter.clone();
-                drop(generic_request); // allow cancelation
+                drop(generic_request); // allow cancellation
                 waiter.wait();
                 catalog.try_get(&id)
             }
@@ -273,26 +273,36 @@ impl GenericRequestData {
 
                 call_when_generic_request_is_dropped: Box::new(move || {
                     // Cancel the request if this is the last request (not
-                    // including the `Arc<RequestData>` inside the subcatalog).
+                    // including the `Arc<GenericRequestData>` inside the
+                    // subcatalog).
 
-                    // Remove cache entry and drop subrequest if there is one
+                    // Set cancellation flag, remove cache entry, and drop
+                    // subrequest if there is one.
                     if let Some(subcatalog) = catalog.get_subcatalog::<T>()
                         && let mut cache_guard = subcatalog.cache.lock()
                         && let hash_map::Entry::Occupied(hash_map_entry) =
                             cache_guard.entry(id.to_string())
                         && let CacheEntry::Building { request_data, .. } = hash_map_entry.get()
                         && this.ptr_eq(&Arc::downgrade(request_data))
-                        // 1 for the Arc being dropped + 1 for `self_request`
+                        // 1 for the `GenericRequest` being dropped + 1 for the
+                        // cache entry
                         && this.strong_count() <= 2
                     {
-                        hash_map_entry.remove();
-                        let mut data_guard = state.lock();
-                        let subrequest = data_guard.subrequest.take();
+                        // Take the subrequest and set the cancel flag while the
+                        // lock is held, so a concurrent `build_blocking()`
+                        // either sees the subrequest or sees the flag.
+                        let mut state_guard = state.lock();
+                        let subrequest = state_guard.subrequest.take();
                         cancel_flag.cancel();
-                        drop(data_guard);
+                        drop(state_guard);
+
+                        // Removing the entry drops `_notify` and wakes waiters;
+                        // they'll see the cancel flag.
+                        hash_map_entry.remove();
                         drop(cache_guard);
-                        // Drop the subrequest only after everything has been unlocked again
-                        // because it may recurse
+
+                        // Drop the subrequest only after everything has been
+                        // unlocked again because it may recurse.
                         drop(subrequest);
                     }
                 }),

@@ -2,7 +2,7 @@ use super::*;
 
 /// Object with an ID (such as a puzzle or color system) that can be stored in
 /// the catalog.
-pub trait CatalogObject: 'static + Sized + Send + Sync {
+pub trait CatalogObject: 'static + Sized + Send + Sync + fmt::Debug {
     /// Name of the type of object.
     fn catalog_type_name() -> &'static str;
 

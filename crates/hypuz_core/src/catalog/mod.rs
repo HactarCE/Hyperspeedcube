@@ -115,14 +115,18 @@ impl Catalog {
     /// Returns an object if it has already been built; otherwise returns
     /// `None`.
     ///
+    /// This does not count as a request, so it does not keep an in-progress
+    /// build alive.
+    ///
     /// Usually [`Catalog::build()`] or [`Catalog::build_blocking()`] are more
     /// useful.
     pub fn try_get<T: CatalogObject>(&self, id: &CatalogId) -> Option<CatalogResult<T>> {
-        self.try_get_request(id)?.get().into_done()
+        self.get_subcatalog::<T>()?.try_get_result(id)
     }
 
     /// Returns a request for an object if it has already been built or there is
-    /// already an outstanding request.
+    /// already an outstanding request (e.g., from [`Catalog::build()`] or from
+    /// a subrequest).
     pub fn try_get_request<T: CatalogObject>(&self, id: &CatalogId) -> Option<Request<T>> {
         self.get_subcatalog::<T>()?
             .get_cache_entry(self, id.clone())

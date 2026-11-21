@@ -685,7 +685,7 @@ struct PuzzleWidgetLoading {
     ///
     /// This might not correspond to an actual file on disk (e.g., "clipboard").
     filename: Option<String>,
-    /// Cancelation token for the thread.
+    /// Cancellation token for the thread.
     cancel_flag: CancelFlag,
     /// Handle to the thread responsible for constructing the puzzle simulation.
     thread_handle: JoinHandle<Result<PuzzleSimulation, PuzzleWidgetLoadingError>>,

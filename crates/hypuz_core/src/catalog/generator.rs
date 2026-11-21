@@ -111,6 +111,10 @@ impl BuildCtx {
                 // Move the subrequest into `self.0.request_data` so that it is
                 // dropped if the original request is dropped.
                 let mut request_data_guard = self.0.request_state.lock();
+                // Check for cancellation after locking, because the drop
+                // handler takes this same lock to drop the subrequest. So
+                // either it sees our subrequest or we see the cancel flag.
+                self.cancel_if_unrequested()?;
                 let subrequest = &mut request_data_guard.subrequest;
                 if subrequest.is_some() {
                     bail!("parallel subrequests are not allowed");
@@ -124,14 +128,26 @@ impl BuildCtx {
                 }
                 waiter.wait();
 
-                // Remove the subrequest.
+                // Remove the subrequest. If the request was canceled, then the
+                // drop handler has taken the subrequest already and set the
+                // cancel flag before waking us.
                 let mut request_data_guard = self.0.request_state.lock();
-                let subrequest = &mut request_data_guard.subrequest;
-                *subrequest = None;
+                self.cancel_if_unrequested()?;
+                let subrequest = request_data_guard.subrequest.take();
                 drop(request_data_guard);
+                // Drop the subrequest only after releasing the lock, because
+                // dropping it may recursively lock more request state.
+                drop(subrequest);
 
-                // The object should already be built.
-                Ok(self.0.catalog.build_blocking(id)?)
+                // The object should already be built. The error case here
+                // should be impossible because we have already caught
+                // cancellation.
+                let result = self
+                    .0
+                    .catalog
+                    .try_get::<T>(id)
+                    .ok_or_eyre("object is not yet built")?;
+                Ok(result?)
             }
         }
     }

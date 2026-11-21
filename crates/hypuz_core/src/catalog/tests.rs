@@ -1,5 +1,5 @@
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use super::*;
 
@@ -46,7 +46,7 @@ fn test_catalog_request() -> Result<()> {
     let counter_ref = Arc::clone(&counter);
 
     catalog_builder.add(Arc::new(Generator::new_constant(
-        "a".parse()?,
+        "a@1".parse()?,
         move |ctx| {
             counter_ref.fetch_add(1, Relaxed);
             Ok(Arc::new(TestObj::from_ctx(ctx, 42)))
@@ -56,23 +56,31 @@ fn test_catalog_request() -> Result<()> {
     let catalog = catalog_builder.build()?;
 
     // Test arg parsing
-    assert_eq!(
-        "error building testobj `a(15)`: testobj generator `a` requires 0 params; got 1",
-        catalog
-            .build_blocking::<TestObj>(&"a(15)".parse()?)
-            .unwrap_err()
-            .to_string()
+    let err_string = catalog
+        .build_blocking::<TestObj>(&"a(15)".parse()?)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_string.starts_with(
+            "error building testobj `a(15)`\n\
+             caused by: testobj generator `a@1` requires 0 params; got 1",
+        ),
+        "actual error: {err_string:?}",
     );
-    assert_eq!(
-        "error building testobj `a.bad_subset`: testobj generator `a` has no subset parameter; got `bad_subset`",
-        catalog
-            .build_blocking::<TestObj>(&"a.bad_subset".parse()?)
-            .unwrap_err()
-            .to_string()
+    let err_string = catalog
+        .build_blocking::<TestObj>(&"a.bad_subset".parse()?)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_string.starts_with(
+            "error building testobj `a.bad_subset`\n\
+             caused by: no subset \"bad_subset\"",
+        ),
+        "actual error: {err_string:?}",
     );
 
     // Test caching
-    let expected = Arc::new(TestObj::new("a", 42)?);
+    let expected = Arc::new(TestObj::new("a@1", 42)?);
     assert_eq!(0, counter.load(Relaxed));
     assert_eq!(expected, catalog.build_blocking(&"a".parse()?).unwrap());
     assert_eq!(1, counter.load(Relaxed));
@@ -95,7 +103,7 @@ fn test_catalog_cancel_request() -> Result<()> {
 
     let catalog_builder = CatalogBuilder::new();
     catalog_builder.add(Arc::new(Generator::new_constant(
-        "a".parse()?,
+        "a@1".parse()?,
         move |ctx| {
             while !allow_completion_ref.load(Relaxed) {
                 if allow_cancel_ref.load(Relaxed) && ctx.is_canceled() {
@@ -110,10 +118,11 @@ fn test_catalog_cancel_request() -> Result<()> {
     )))?;
     let catalog = catalog_builder.build()?;
 
-    let expected = Arc::new(TestObj::new("a", 10)?);
+    let expected = Arc::new(TestObj::new("a@1", 10)?);
     assert_eq!(0, completions.load(Relaxed));
 
     let request1 = catalog.build::<TestObj>(&"a".parse()?);
+    sleep_ms(20);
     assert_eq!(0, cancels.load(Relaxed));
     drop(request1);
     sleep_ms(50);
@@ -121,6 +130,7 @@ fn test_catalog_cancel_request() -> Result<()> {
 
     let request2 = catalog.build::<TestObj>(&"a".parse()?);
     let request3 = catalog.build::<TestObj>(&"a".parse()?);
+    sleep_ms(20);
     drop(request2);
     sleep_ms(50);
     assert_eq!(1, cancels.load(Relaxed));
@@ -159,14 +169,14 @@ fn test_catalog_cancel_subrequest() -> Result<()> {
 
     let catalog_builder = CatalogBuilder::new();
     catalog_builder.add(Arc::new(Generator::new_constant(
-        "a".parse()?,
+        "a@1".parse()?,
         move |ctx| {
             ctx.build_str_blocking::<TestObj>("b")
                 .map_err(|e| eyre!("{e:#}"))
         },
     )))?;
     catalog_builder.add(Arc::new(Generator::new_constant(
-        "b".parse()?,
+        "b@1".parse()?,
         move |ctx| {
             while !allow_completion_ref.load(Relaxed) {
                 if allow_cancel_ref.load(Relaxed) && ctx.is_canceled() {
@@ -181,7 +191,7 @@ fn test_catalog_cancel_subrequest() -> Result<()> {
     )))?;
     let catalog = catalog_builder.build()?;
 
-    let expected = Arc::new(TestObj::new("b", 1234)?);
+    let expected = Arc::new(TestObj::new("b@1", 1234)?);
     assert_eq!(0, completions.load(Relaxed));
 
     let request_a1 = catalog.build::<TestObj>(&"a".parse()?);
