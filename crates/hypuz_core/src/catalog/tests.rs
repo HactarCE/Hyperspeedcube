@@ -91,6 +91,58 @@ fn test_catalog_request() -> Result<()> {
 }
 
 #[test]
+fn test_catalog_panic() -> Result<()> {
+    let generator_runs = Arc::new(AtomicUsize::new(0));
+    let generator_runs_ref = Arc::clone(&generator_runs);
+
+    let catalog_builder = CatalogBuilder::new();
+    catalog_builder.add(Arc::new(Generator::<TestObj>::new_constant(
+        "a@1".parse()?,
+        move |_ctx| {
+            generator_runs_ref.fetch_add(1, Relaxed);
+            panic!("generator panic");
+        },
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant("b@1".parse()?, |ctx| {
+        Ok(Arc::new(TestObj::from_ctx(ctx, 0)))
+    })))?;
+    catalog_builder.add_hook(Arc::new(CatalogHook::<TestObj> {
+        id_pattern: "b@1".parse()?,
+        priority: 0,
+        callback: Box::new(|_obj, _wildcard_values| panic!("hook panic")),
+    }))?;
+    let catalog = catalog_builder.build()?;
+
+    // A panicking generator fails the request instead of leaving it stuck.
+    for _ in 0..2 {
+        let err = catalog
+            .build_blocking::<TestObj>(&"a".parse()?)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("internal panic: generator panic"),
+            "actual error: {err:?}",
+        );
+    }
+    // The error is cached, so the generator does not run again.
+    assert_eq!(1, generator_runs.load(Relaxed));
+
+    // A panicking hook fails the request as well, even when the build runs on a
+    // worker thread (the normal `Catalog::build()` path).
+    let err = catalog
+        .build::<TestObj>(&"b".parse()?)
+        .get_blocking()
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("internal panic: hook panic"),
+        "actual error: {err:?}",
+    );
+
+    Ok(())
+}
+
+#[test]
 fn test_catalog_cancel_request() -> Result<()> {
     let allow_completion = Arc::new(AtomicBool::new(false));
     let allow_cancel = Arc::new(AtomicBool::new(true));

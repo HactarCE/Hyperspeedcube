@@ -12,6 +12,8 @@ pub struct BuildCtx(pub(super) Arc<BuildCtxInner>);
 pub(super) struct BuildCtxInner {
     /// Catalog.
     pub(super) catalog: Catalog,
+    /// Type of object being built.
+    pub(super) type_name: &'static str,
     /// ID of the object being built.
     pub(super) id: CatalogId,
 
@@ -177,6 +179,16 @@ impl BuildCtx {
             .into_iter()
             .map(|val| self.build_blocking(&val.into_id()?))
             .collect()
+    }
+
+    /// Constructs a [`CatalogError`] at the current task.
+    pub(super) fn error(&self, cause: impl Into<CatalogErrorCause>) -> CatalogError {
+        CatalogError {
+            type_name: self.0.type_name,
+            id: self.0.id.clone(),
+            task_stack: self.0.request_state.lock().task_stack.clone(),
+            cause: cause.into(),
+        }
     }
 
     pub(super) fn store_result<T: CatalogObject>(self, result: CatalogResult<T>) {

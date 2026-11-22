@@ -5,6 +5,7 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeSet, HashMap, hash_map};
 use std::fmt;
 use std::ops::Deref;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use eyre::{Context, OptionExt, Result, bail, eyre};
@@ -168,16 +169,17 @@ impl Catalog {
             parent_ids.push(id.to_string());
             let build_ctx = BuildCtx(Arc::new(BuildCtxInner {
                 catalog: self.clone(),
+                type_name,
                 id: id.clone(),
                 request_state: Arc::clone(&generic_request.data.state),
                 cancel_flag: generic_request.data.cancel_flag.clone(),
                 parent_ids,
             }));
-            let id = id.clone();
-            Box::new(move || {
+
+            let make_result = move |build_ctx: &BuildCtx| {
                 // Generate
                 let canonicalized_id = generator.canonicalize(build_ctx.id().clone());
-                let mut result = if canonicalized_id != id {
+                let mut result = if canonicalized_id != *build_ctx.id() {
                     build_ctx.build_blocking(&canonicalized_id) // redirect
                 } else {
                     build_ctx.push_task(format!(
@@ -189,14 +191,7 @@ impl Catalog {
                     build_ctx.pop_task();
                     result
                 }
-                .map_err(|e| {
-                    Arc::new(CatalogError {
-                        type_name,
-                        id,
-                        task_stack: build_ctx.0.request_state.lock().task_stack.clone(),
-                        cause: e.into(),
-                    })
-                });
+                .map_err(|e| build_ctx.error(e));
                 build_ctx.pop_task();
 
                 // Run hooks
@@ -221,7 +216,20 @@ impl Catalog {
                     build_ctx.pop_task();
                 }
 
-                build_ctx.store_result(result);
+                result
+            };
+
+            Box::new(move || {
+                // Catch panics so that the request is completed with an error
+                // instead of leaving its waiters hanging forever.
+                let result = catch_unwind(AssertUnwindSafe(|| make_result(&build_ctx)))
+                    .unwrap_or_else(|panic_payload| {
+                        Err(build_ctx.error(panic_to_eyre(panic_payload)))
+                    });
+
+                // Always store a result, even a panic, so that waiters are
+                // notified.
+                build_ctx.store_result(result.map_err(Arc::new));
             }) as Box<dyn 'static + Send + FnOnce()>
         });
 
@@ -280,6 +288,19 @@ impl CatalogData {
             .downcast_mut()
             .expect("error downcasting subcatalog")
     }
+}
+
+/// Converts a panic payload into an error, for use when catching panics in
+/// object generators and hooks.
+fn panic_to_eyre(payload: Box<dyn Any + Send>) -> eyre::Report {
+    let msg = if let Some(msg) = payload.downcast_ref::<&str>() {
+        (*msg).to_owned()
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
+        msg.clone()
+    } else {
+        "panic with payload".to_owned()
+    };
+    eyre!("internal panic: {msg}")
 }
 
 #[cfg(test)]
