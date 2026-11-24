@@ -106,31 +106,37 @@ impl<T: CatalogObject> SubCatalog<T> {
     }
 
     /// Fetches the cache entry for an ID, creating one if it is missing.
-    /// Returns a request for the object and a boolean indicating whether the
-    /// request is new (and thus the caller is responsible for actually building
-    /// the object).
     ///
-    /// If the request for the object is dropped while the being built, and
-    /// there are no other requests, then building the object is canceled.
+    /// Returns a request, which can be cloned to create additional handles to
+    /// the same request, and a boolean, which indicates whether the caller is
+    /// responsible for fulfilling the request by building the object.
     pub(super) fn request_cache_entry(
         &self,
         catalog: &Catalog,
         id: CatalogId,
+        depth: usize,
     ) -> (Request<T>, bool) {
         if *id.base.word == *crate::AD_HOC_ID_STR {
-            return (
-                Request::new_error(&id, eyre!("ad-hoc generator cannot be invoked directly")),
-                false,
-            );
+            let e = eyre!("ad-hoc generator cannot be invoked directly");
+            return (Request::new_error(&id, e), false);
         }
 
         let mut cache_guard = self.cache.lock();
 
-        let cache_entry = cache_guard.entry(id.to_string());
-        let is_new = matches!(cache_entry, hash_map::Entry::Vacant(_));
-        let request_inner = match cache_entry {
-            hash_map::Entry::Occupied(e) => e.get().to_request_inner(catalog),
+        match cache_guard.entry(id.to_string()) {
+            hash_map::Entry::Occupied(e) => {
+                let inner = e.get().to_request_inner(catalog);
+                (Request::new(id, inner), false)
+            }
             hash_map::Entry::Vacant(e) => {
+                if depth >= crate::MAX_BUILD_DEPTH {
+                    let e = eyre!(
+                        "too many nested requests (max is {})",
+                        crate::MAX_BUILD_DEPTH,
+                    );
+                    return (Request::new_error(&id, e), false);
+                }
+
                 let notify = NotifyWhenDropped::new();
                 let request_data =
                     GenericRequestData::new::<T>(catalog.clone(), id.clone(), notify.waiter());
@@ -140,20 +146,13 @@ impl<T: CatalogObject> SubCatalog<T> {
                     _notify: notify,
                 });
 
-                RequestInner::Requested {
+                let inner = RequestInner::Requested {
                     catalog: catalog.clone(),
                     generic_request: GenericRequest { data: request_data },
-                }
+                };
+                (Request::new(id, inner), true)
             }
-        };
-
-        (
-            Request {
-                requested_id: id,
-                inner: request_inner,
-            },
-            is_new,
-        )
+        }
     }
 
     /// Fetches a cache entry for an ID, returning `None` if it is missing.

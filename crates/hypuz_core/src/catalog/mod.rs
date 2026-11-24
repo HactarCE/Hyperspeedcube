@@ -83,8 +83,7 @@ impl Catalog {
     /// **Note: The returned object might not have the ID as the request.** When
     /// this happens, it is called an "ID redirect."
     pub fn build<T: CatalogObject>(&self, id: &CatalogId) -> Request<T> {
-        let parent_stack = &[];
-        let (request, call_if_new) = self.new_request(id, parent_stack);
+        let (request, call_if_new) = self.new_request(id, 0);
         if let Some(f) = call_if_new {
             std::thread::spawn(f);
         }
@@ -105,8 +104,7 @@ impl Catalog {
     /// **Note: The returned object might not have the ID as the request.** When
     /// this happens, it is called an "ID redirect."
     pub fn build_blocking<T: CatalogObject>(&self, id: &CatalogId) -> CatalogResult<T> {
-        let parent_stack = &[];
-        let (request, call_if_new) = self.new_request(id, parent_stack);
+        let (request, call_if_new) = self.new_request(id, 0);
         if let Some(f) = call_if_new {
             f();
         }
@@ -133,10 +131,18 @@ impl Catalog {
             .get_cache_entry(self, id.clone())
     }
 
+    /// Fetches or creates the cache entry for a request.
+    ///
+    /// `depth` is the number of nested builds that led to this request.
+    ///
+    /// Returns a request, which can be cloned to create additional handles to
+    /// the same request, and an optional callback. If the callback is present,
+    /// then it should be invoked by the caller either on the same thread or on
+    /// a new thread.
     fn new_request<T: CatalogObject>(
         &self,
         id: &CatalogId,
-        parent_ids: &[String],
+        depth: usize,
     ) -> (Request<T>, Option<Box<dyn Send + FnOnce()>>) {
         let type_name = T::catalog_type_name();
 
@@ -156,24 +162,23 @@ impl Catalog {
             return (Request::new_error(id, e), None);
         }
 
-        let (request, is_new) = subcatalog.request_cache_entry(self, id.clone());
+        let (request, this_thread_must_build) =
+            subcatalog.request_cache_entry(self, id.clone(), depth);
 
-        let call_if_new = is_new.then(|| {
+        let call_if_new = this_thread_must_build.then(|| {
             let RequestInner::Requested {
                 generic_request, ..
             } = &request.inner
             else {
                 panic!("invalid request contents for new cache entry");
             };
-            let mut parent_ids = parent_ids.to_vec();
-            parent_ids.push(id.to_string());
             let build_ctx = BuildCtx(Arc::new(BuildCtxInner {
                 catalog: self.clone(),
                 type_name,
                 id: id.clone(),
                 request_state: Arc::clone(&generic_request.data.state),
                 cancel_flag: generic_request.data.cancel_flag.clone(),
-                parent_ids,
+                depth: depth + 1,
             }));
 
             let make_result = move |build_ctx: &BuildCtx| {

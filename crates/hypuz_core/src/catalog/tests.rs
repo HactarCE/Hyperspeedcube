@@ -7,6 +7,15 @@ fn sleep_ms(ms: u64) {
     std::thread::sleep(std::time::Duration::from_millis(ms));
 }
 
+#[track_caller]
+fn assert_err_contains<T: std::fmt::Debug>(result: &CatalogResult<T>, expected_substr: &str) {
+    let error_string = result.as_ref().unwrap_err().to_string();
+    assert!(
+        error_string.contains(expected_substr),
+        "expected error to contain:\n\n{expected_substr}\n\nactual error:\n\n{error_string}",
+    )
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct TestObj {
     id: CatalogId,
@@ -38,6 +47,22 @@ impl CatalogObject for TestObj {
     }
 }
 
+/// Second object type, for testing that different types may have the same ID.
+#[derive(Debug, PartialEq, Eq)]
+struct OtherObj {
+    id: CatalogId,
+}
+
+impl CatalogObject for OtherObj {
+    fn catalog_type_name() -> &'static str {
+        "otherobj"
+    }
+
+    fn id(&self) -> &CatalogId {
+        &self.id
+    }
+}
+
 #[test]
 fn test_catalog_request() -> Result<()> {
     let catalog_builder = CatalogBuilder::new();
@@ -56,27 +81,15 @@ fn test_catalog_request() -> Result<()> {
     let catalog = catalog_builder.build()?;
 
     // Test arg parsing
-    let err_string = catalog
-        .build_blocking::<TestObj>(&"a(15)".parse()?)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err_string.starts_with(
-            "error building testobj `a(15)`\n\
-             caused by: testobj generator `a@1` requires 0 params; got 1",
-        ),
-        "actual error: {err_string:?}",
+    assert_err_contains(
+        &catalog.build_blocking::<TestObj>(&"a(15)".parse()?),
+        "error building testobj `a(15)`\n\
+         caused by: testobj generator `a@1` requires 0 params; got 1",
     );
-    let err_string = catalog
-        .build_blocking::<TestObj>(&"a.bad_subset".parse()?)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err_string.starts_with(
-            "error building testobj `a.bad_subset`\n\
-             caused by: no subset \"bad_subset\"",
-        ),
-        "actual error: {err_string:?}",
+    assert_err_contains(
+        &catalog.build_blocking::<TestObj>(&"a.bad_subset".parse()?),
+        "error building testobj `a.bad_subset`\n\
+         caused by: no subset \"bad_subset\"",
     );
 
     // Test caching
@@ -115,13 +128,9 @@ fn test_catalog_panic() -> Result<()> {
 
     // A panicking generator fails the request instead of leaving it stuck.
     for _ in 0..2 {
-        let err = catalog
-            .build_blocking::<TestObj>(&"a".parse()?)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            err.contains("internal panic: generator panic"),
-            "actual error: {err:?}",
+        assert_err_contains(
+            &catalog.build_blocking::<TestObj>(&"a".parse()?),
+            "internal panic: generator panic",
         );
     }
     // The error is cached, so the generator does not run again.
@@ -129,14 +138,9 @@ fn test_catalog_panic() -> Result<()> {
 
     // A panicking hook fails the request as well, even when the build runs on a
     // worker thread (the normal `Catalog::build()` path).
-    let err = catalog
-        .build::<TestObj>(&"b".parse()?)
-        .get_blocking()
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("internal panic: hook panic"),
-        "actual error: {err:?}",
+    assert_err_contains(
+        &catalog.build::<TestObj>(&"b".parse()?).get_blocking(),
+        "internal panic: hook panic",
     );
 
     Ok(())
@@ -264,6 +268,249 @@ fn test_catalog_cancel_subrequest() -> Result<()> {
 
     assert_eq!(1, cancels.load(Relaxed));
     assert_eq!(1, completions.load(Relaxed));
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_cycle() -> Result<()> {
+    let catalog_builder = CatalogBuilder::new();
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "a@1".parse()?,
+        move |ctx| ctx.build_str_blocking::<TestObj>("b"),
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "b@1".parse()?,
+        move |ctx| ctx.build_str_blocking::<TestObj>("a"),
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "self@1".parse()?,
+        move |ctx| ctx.build_str_blocking::<TestObj>("self@1"),
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "ok@1".parse()?,
+        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0))),
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    let result = catalog.build_blocking::<TestObj>(&"a".parse()?);
+    assert_err_contains(&result, "subrequest cycle");
+    assert_err_contains(&result, "a -> a@1 -> b -> b@1 -> a");
+
+    // A generator requesting its own ID is a cycle too.
+    let result = catalog.build_blocking::<TestObj>(&"self@1".parse()?);
+    assert_err_contains(&result, "subrequest cycle");
+    assert_err_contains(&result, "self@1 -> self@1");
+
+    // The error is cached, and the cycle does not leave the catalog unusable.
+    assert_err_contains(
+        &catalog.build_blocking::<TestObj>(&"a".parse()?),
+        "subrequest cycle",
+    );
+    assert_eq!(
+        Arc::new(TestObj::new("ok@1", 0)?),
+        catalog.build_blocking::<TestObj>(&"ok".parse()?)?,
+    );
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_same_id_different_type() -> Result<()> {
+    let catalog_builder = CatalogBuilder::new();
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "a@1".parse()?,
+        move |ctx| {
+            // The same ID with a different type is a new object, not a cycle.
+            let other = ctx.build_blocking::<OtherObj>(&"a".parse()?)?;
+            assert_eq!("a@1", other.id.to_string());
+            Ok(Arc::new(TestObj::from_ctx(ctx, 1)))
+        },
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "a@1".parse()?,
+        move |ctx| {
+            Ok(Arc::new(OtherObj {
+                id: ctx.id().clone(),
+            }))
+        },
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    let expected = Arc::new(TestObj::new("a@1", 1)?);
+    assert_eq!(expected, catalog.build_blocking::<TestObj>(&"a".parse()?)?);
+    let other = catalog.try_get::<OtherObj>(&"a".parse()?).unwrap().unwrap();
+    assert_eq!("a@1", other.id.to_string());
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_build_depth() -> Result<()> {
+    // Chain of generators, each of which builds the next one.
+    let n = crate::MAX_BUILD_DEPTH + 1;
+    let catalog_builder = CatalogBuilder::new();
+    for i in 0..n {
+        let next = (i + 1 < n).then(|| format!("g{}@1", i + 1));
+        catalog_builder.add(Arc::new(Generator::new_constant(
+            format!("g{i}@1").parse()?,
+            move |ctx| {
+                if let Some(next) = &next {
+                    ctx.build_str_blocking::<TestObj>(next)?;
+                }
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+            },
+        )))?;
+    }
+    let catalog = catalog_builder.build()?;
+
+    assert_err_contains(
+        &catalog.build_blocking::<TestObj>(&"g0@1".parse()?),
+        "too many nested requests",
+    );
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_build_depth_cached() -> Result<()> {
+    let catalog_builder = CatalogBuilder::new();
+    let n = crate::MAX_BUILD_DEPTH;
+    for i in 0..n {
+        // The last generator requests an object that has already been built.
+        let next = if i + 1 < n {
+            format!("g{}@1", i + 1)
+        } else {
+            "cached@1".to_string()
+        };
+        catalog_builder.add(Arc::new(Generator::new_constant(
+            format!("g{i}@1").parse()?,
+            move |ctx| {
+                ctx.build_str_blocking::<TestObj>(&next)?;
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+            },
+        )))?;
+    }
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "cached@1".parse()?,
+        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0))),
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    // Build the cached object first, then build a chain at the maximum depth
+    // that requests it.
+    let expected = Arc::new(TestObj::new("cached@1", 0)?);
+    assert_eq!(
+        expected,
+        catalog.build_blocking::<TestObj>(&"cached@1".parse()?)?,
+    );
+    assert_eq!(
+        Some(0),
+        catalog
+            .build_blocking::<TestObj>(&"g0@1".parse()?)
+            .ok()
+            .map(|obj| obj.data),
+    );
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_build_depth_waiting() -> Result<()> {
+    let allow_completion = Arc::new(AtomicBool::new(false));
+    let allow_completion_ref = Arc::clone(&allow_completion);
+
+    let n = crate::MAX_BUILD_DEPTH;
+    let catalog_builder = CatalogBuilder::new();
+    for i in 0..n {
+        // The last generator requests an object that is being built elsewhere.
+        let next = if i + 1 < n {
+            format!("g{}@1", i + 1)
+        } else {
+            "slow@1".to_string()
+        };
+        catalog_builder.add(Arc::new(Generator::new_constant(
+            format!("g{i}@1").parse()?,
+            move |ctx| {
+                ctx.build_str_blocking::<TestObj>(&next)?;
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+            },
+        )))?;
+    }
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "slow@1".parse()?,
+        move |ctx| {
+            while !allow_completion_ref.load(Relaxed) {
+                sleep_ms(5);
+            }
+            Ok(Arc::new(TestObj::from_ctx(ctx, 99)))
+        },
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    // Start building `slow` on another thread so that it is in progress (not
+    // cached) when the chain reaches it.
+    let slow_request = catalog.build::<TestObj>(&"slow".parse()?);
+    sleep_ms(50);
+    assert!(catalog.try_get::<TestObj>(&"slow".parse()?).is_none());
+
+    // A chain at the maximum depth may still wait for an object that is already
+    // being built, which does not deepen the build.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let catalog2 = catalog.clone();
+    std::thread::spawn(move || {
+        let result = catalog2.build_blocking::<TestObj>(&"g0@1".parse().unwrap());
+        let _ = tx.send(result);
+    });
+    match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        other => panic!("expected the chain to wait, got {other:?}"),
+    }
+
+    // Polling an in-progress build walks its whole subrequest chain, which must
+    // terminate even at maximum depth.
+    let polled = catalog
+        .try_get_request::<TestObj>(&"g0@1".parse()?)
+        .expect("request should exist");
+    assert!(matches!(polled.get(), CatalogRequestStatus::InProgress(_)));
+    drop(polled);
+
+    allow_completion.store(true, Relaxed);
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(Ok(obj)) => assert_eq!(0, obj.data),
+        Ok(Err(e)) => panic!("chain failed: {e}"),
+        Err(e) => panic!("chain did not finish: {e:?}"),
+    }
+    drop(slow_request);
+
+    Ok(())
+}
+
+#[test]
+fn test_catalog_cycle_at_max_depth() -> Result<()> {
+    let n = crate::MAX_BUILD_DEPTH;
+    let catalog_builder = CatalogBuilder::new();
+    for i in 0..n {
+        let next = if i + 1 < n {
+            format!("g{}@1", i + 1)
+        } else {
+            "g0@1".to_string()
+        };
+        catalog_builder.add(Arc::new(Generator::new_constant(
+            format!("g{i}@1").parse()?,
+            move |ctx| {
+                ctx.build_str_blocking::<TestObj>(&next)?;
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+            },
+        )))?;
+    }
+    let catalog = catalog_builder.build()?;
+
+    // A cycle whose chain is exactly as long as a legitimate chain must still
+    // be reported as a cycle, not as excessive depth.
+    let result = catalog.build_blocking::<TestObj>(&"g0@1".parse()?);
+    assert_err_contains(&result, "subrequest cycle");
+    assert_err_contains(&result, "g15@1 -> g0@1");
 
     Ok(())
 }

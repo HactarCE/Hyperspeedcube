@@ -76,6 +76,14 @@ impl<T: CatalogObject> Request<T> {
         }
     }
 
+    /// Constructs a request from an existing `RequestInner`.
+    pub(super) fn new(requested_id: CatalogId, inner: RequestInner<T>) -> Self {
+        Self {
+            requested_id,
+            inner,
+        }
+    }
+
     /// Returns the requested ID.
     ///
     /// This may be different from the ID of the object once it is built, such
@@ -225,6 +233,43 @@ impl Drop for GenericRequest {
     }
 }
 
+impl GenericRequest {
+    /// Returns an error if the subrequest chain contains a cycle ending at the
+    /// request of `state`, or if a cycle forms on another thread.
+    pub(super) fn check_for_subrequest_cycle(
+        &self,
+        state: &Arc<Mutex<GenericRequestState>>,
+    ) -> Result {
+        /// A chain should never have more than `MAX_BUILD_DEPTH` links, so
+        /// anything greater than that means the chain contains a cycle.
+        const CYCLE_CHECK_LIMIT: usize = crate::MAX_BUILD_DEPTH * 2;
+
+        let mut chain = vec![];
+        let subrequests = std::iter::successors(Some(self.clone()), |req| {
+            req.data.state.lock().subrequest.clone()
+        });
+        for req in subrequests {
+            let is_cycle = Arc::ptr_eq(&req.data.state, state);
+            chain.push(req);
+            if chain.len() > CYCLE_CHECK_LIMIT {
+                bail!(
+                    "exceeded subrequest cycle check limit; a cycle formed mid-check\nchain: {}",
+                    format_id_chain(&chain),
+                );
+            }
+            if is_cycle {
+                chain.extend(chain.first().cloned());
+                bail!("subrequest cycle: {}", format_id_chain(&chain));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn format_id_chain(chain: &[GenericRequest]) -> String {
+    chain.iter().map(|req| &req.data.id).join(" -> ")
+}
+
 /// Data for a request, which is always contained in an [`Arc`].
 ///
 /// For a given `Arc<GenericRequestData>`, There is at most one [`CacheEntry`]
@@ -233,6 +278,11 @@ impl Drop for GenericRequest {
 /// entry is removed and then the `subrequest` field is dropped, which may
 /// recursively cause another cache entry to be removed, etc.
 pub(super) struct GenericRequestData {
+    /// ID that the request was made with.
+    ///
+    /// This may differ from the ID of the resulting object, in the case of an
+    /// ID redirect.
+    pub(super) id: CatalogId,
     /// Mutable state for the request.
     pub(super) state: Arc<Mutex<GenericRequestState>>,
     /// Waiter, which can be used to block a thread until the request completes.
@@ -248,7 +298,8 @@ pub(super) struct GenericRequestData {
 
 impl fmt::Debug for GenericRequestData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RequestInner")
+        f.debug_struct("GenericRequestData")
+            .field("id", &self.id)
             .field("state", &self.state)
             .field("waiter", &self.waiter)
             .field("cancel_flag", &self.cancel_flag)
@@ -267,6 +318,7 @@ impl GenericRequestData {
         Arc::new_cyclic(|this| {
             let this = this.clone();
             GenericRequestData {
+                id: id.clone(),
                 state: Arc::clone(&state),
                 waiter,
                 cancel_flag: cancel_flag.clone(),

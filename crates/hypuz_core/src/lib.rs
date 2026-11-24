@@ -69,6 +69,11 @@ pub const PUZZLE_ENGINE_VERSION_STRING: &str =
 /// **Changing this will break scramble compatibility for most puzzles.**
 pub const FULL_SCRAMBLE_LENGTH: u32 = 1000;
 
+/// Maximum depth of nested builds within a single request.
+///
+/// This includes ID redirects.
+pub const MAX_BUILD_DEPTH: usize = 16;
+
 /// Name of the default vantage group, if no name is specified.
 pub const DEFAULT_VANTAGE_GROUP_NAME: &str = "Main";
 /// Name of the default color scheme, if no other is specified.

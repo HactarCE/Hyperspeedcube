@@ -25,11 +25,11 @@ pub(super) struct BuildCtxInner {
     /// Cancel flag, which indicates whether all requests to build the object
     /// have been dropped.
     pub(super) cancel_flag: CancelFlag,
-    /// List of parent IDs.
+    /// Number of nested builds that led to this one.
     ///
-    /// If this list exceeds [`crate::MAX_ID_REDIRECTS`] or if there is an
-    /// attempt to create a cycle, then an error is returned.
-    pub(super) parent_ids: Vec<String>,
+    /// If a subrequest would exceed [`crate::MAX_BUILD_DEPTH`], then an error
+    /// is returned instead.
+    pub(super) depth: usize,
 }
 
 impl BuildCtx {
@@ -101,7 +101,7 @@ impl BuildCtx {
     pub fn build_blocking<T: CatalogObject>(&self, id: &CatalogId) -> Result<Arc<T>> {
         self.cancel_if_unrequested()?;
 
-        let (new_request, call_if_new) = self.0.catalog.new_request(id, &self.0.parent_ids);
+        let (new_request, call_if_new) = self.0.catalog.new_request(id, self.0.depth);
 
         match new_request.inner {
             RequestInner::Precomputed(result) => Ok(result.clone()?),
@@ -121,8 +121,20 @@ impl BuildCtx {
                 if subrequest.is_some() {
                     bail!("parallel subrequests are not allowed");
                 }
-                *subrequest = Some(generic_request);
+                *subrequest = Some(generic_request.clone());
                 drop(request_data_guard);
+
+                // Check for cycles after installing the subrequest, but with
+                // the mutex unlocked.
+                let cycle_check = generic_request.check_for_subrequest_cycle(&self.0.request_state);
+                drop(generic_request); // do not prevent cancellation of subrequest
+                if let Err(e) = cycle_check {
+                    // Remove the subrequest (so it can be canceled) and
+                    // complete construction with an error.
+                    let subrequest = self.0.request_state.lock().subrequest.take();
+                    drop(subrequest);
+                    return Err(e);
+                }
 
                 // Build the object and/or wait until it has been built.
                 if let Some(f) = call_if_new {
