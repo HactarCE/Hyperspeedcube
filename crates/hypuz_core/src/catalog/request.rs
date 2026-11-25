@@ -11,6 +11,8 @@
 //! If you are trying to get your bearings, read the documentation for each of
 //! those types in order.
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// Status for a [`CatalogRequest`].
@@ -118,9 +120,7 @@ impl<T: CatalogObject> Request<T> {
                 } else {
                     // race condition between `.is_done()` and `.lock()` is ok.
                     // caller just gets slightly stale state
-                    CatalogRequestStatus::InProgress(
-                        generic_request.data.state.lock().flat_task_stack(),
-                    )
+                    CatalogRequestStatus::InProgress(generic_request.data.flat_task_stack())
                 }
             }
         }
@@ -234,30 +234,27 @@ impl Drop for GenericRequest {
 }
 
 impl GenericRequest {
-    /// Returns an error if the subrequest chain contains a cycle ending at the
-    /// request of `state`, or if a cycle forms on another thread.
+    /// Returns an error if the chain of subrequests starting at this request
+    /// contains a cycle.
+    ///
+    /// `state` is the state of the request that is about to wait for this one.
+    /// A cycle that reaches it is the deadlock this check exists to prevent.
+    /// Any other cycle is also an error, because it can never make progress.
     pub(super) fn check_for_subrequest_cycle(
         &self,
         state: &Arc<Mutex<GenericRequestState>>,
     ) -> Result {
-        /// A chain should never have more than `MAX_BUILD_DEPTH` links, so
-        /// anything greater than that means the chain contains a cycle.
-        const CYCLE_CHECK_LIMIT: usize = crate::MAX_BUILD_DEPTH * 2;
-
         let mut chain = vec![];
-        let subrequests = std::iter::successors(Some(self.clone()), |req| {
-            req.data.state.lock().subrequest.clone()
-        });
-        for req in subrequests {
-            let is_cycle = Arc::ptr_eq(&req.data.state, state);
-            chain.push(req);
-            if chain.len() > CYCLE_CHECK_LIMIT {
-                bail!(
-                    "exceeded subrequest cycle check limit; a cycle formed mid-check\nchain: {}",
-                    format_id_chain(&chain),
-                );
-            }
+        let mut visited = vec![];
+        let mut next = Some(self.clone());
+        while let Some(request) = next {
+            let state_ptr = Arc::as_ptr(&request.data.state);
+            let is_cycle = Arc::ptr_eq(&request.data.state, state) || visited.contains(&state_ptr);
+            next = request.data.state.lock().subrequest.clone();
+            visited.push(state_ptr);
+            chain.push(request);
             if is_cycle {
+                // Append the first request again to show where the cycle closes.
                 chain.extend(chain.first().cloned());
                 bail!("subrequest cycle: {}", format_id_chain(&chain));
             }
@@ -365,6 +362,32 @@ impl GenericRequestData {
     fn is_done(&self) -> bool {
         self.waiter.is_done()
     }
+
+    /// Returns the task stacks of this request and its subrequests, flattened.
+    ///
+    /// Each link is a nested build, so this normally terminates; stop on a
+    /// repeated request anyway so that a cycle that formed concurrently cannot
+    /// hang the caller (which polls this from the UI thread). No state lock is
+    /// held while walking.
+    fn flat_task_stack(&self) -> Vec<String> {
+        let mut flat_task_stack = Vec::new();
+        let mut seen = HashSet::new();
+        let mut next = Some(Arc::clone(&self.state));
+        while let Some(state) = next {
+            if !seen.insert(Arc::as_ptr(&state)) {
+                break;
+            }
+
+            let state_guard = state.lock();
+            flat_task_stack.extend(state_guard.task_stack.clone());
+            next = state_guard
+                .subrequest
+                .as_ref()
+                .map(|subrequest| Arc::clone(&subrequest.data.state));
+            drop(state_guard);
+        }
+        flat_task_stack
+    }
 }
 
 /// Mutable state for a request.
@@ -380,19 +403,4 @@ pub(super) struct GenericRequestState {
     /// field is also dropped. Note that when this happens, one reference to the
     /// subrequest still remains in the subrequest's [`CacheEntry`].
     pub(super) subrequest: Option<GenericRequest>,
-}
-
-impl GenericRequestState {
-    fn flat_task_stack(&self) -> Vec<String> {
-        let mut flat_task_stack = self.task_stack.clone();
-        let mut optional_subrequest = self.subrequest.clone();
-        while let Some(subrequest) = &optional_subrequest {
-            let subrequest_data_guard = subrequest.data.state.lock();
-            flat_task_stack.extend_from_slice(&subrequest_data_guard.task_stack);
-            let optional_subsubrequest = subrequest_data_guard.subrequest.clone();
-            drop(subrequest_data_guard);
-            optional_subrequest = optional_subsubrequest;
-        }
-        flat_task_stack
-    }
 }
