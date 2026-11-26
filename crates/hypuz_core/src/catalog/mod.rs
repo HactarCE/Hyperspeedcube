@@ -197,7 +197,6 @@ impl Catalog {
                     result
                 }
                 .map_err(|e| build_ctx.error(e));
-                build_ctx.pop_task();
 
                 // Run hooks
                 if let Ok(obj) = &mut result
