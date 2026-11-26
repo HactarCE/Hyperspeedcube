@@ -110,18 +110,22 @@ impl BuildCtx {
             } => {
                 let waiter = generic_request.data.waiter.clone();
 
-                // Move the subrequest into `self.0.request_data` so that it is
+                // Move the subrequest into `self.0.request_state` so that it is
                 // dropped if the original request is dropped.
                 let mut request_data_guard = self.0.request_state.lock();
-                // Check for cancellation after locking, because the drop
-                // handler takes this same lock to drop the subrequest. So
-                // either it sees our subrequest or we see the cancel flag.
-                self.cancel_if_unrequested()?;
-                let subrequest = &mut request_data_guard.subrequest;
-                if subrequest.is_some() {
+                if request_data_guard.subrequest.is_some() {
+                    drop(request_data_guard);
+                    // Drop our handle first, so that the request can still be
+                    // canceled if nobody else wants it.
+                    drop(generic_request);
+                    // Fulfill a build created here, for the benefit of any other
+                    // requester, before rejecting the parallel subrequest.
+                    if let Some(f) = call_if_new {
+                        std::thread::spawn(f);
+                    }
                     bail!("parallel subrequests are not allowed");
                 }
-                *subrequest = Some(generic_request.clone());
+                request_data_guard.subrequest = Some(generic_request.clone());
                 drop(request_data_guard);
 
                 // Check for cycles after installing the subrequest, but with
@@ -137,18 +141,19 @@ impl BuildCtx {
                 }
 
                 // Build the object and/or wait until it has been built.
+                //
+                // A build is fulfilled even if this build is canceled after it
+                // starts, because another request may be waiting for it. Its
+                // result is discarded below.
                 if let Some(f) = call_if_new {
                     f();
                 }
                 waiter.wait();
 
-                // Remove the subrequest. If the request was canceled, then the
-                // drop handler has taken the subrequest already and set the
-                // cancel flag before waking us.
-                let mut request_data_guard = self.0.request_state.lock();
-                self.cancel_if_unrequested()?;
-                let subrequest = request_data_guard.subrequest.take();
-                drop(request_data_guard);
+                // Remove the subrequest before the cancellation check below, so
+                // that a canceled build does not leave it installed. If the drop
+                // handler already took it, this does nothing.
+                let subrequest = self.0.request_state.lock().subrequest.take();
                 // Drop the subrequest only after releasing the lock, because
                 // dropping it may recursively lock more request state.
                 drop(subrequest);
