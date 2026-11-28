@@ -568,3 +568,28 @@ fn test_catalog_cancel_stops_waiting_for_subrequest() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn test_catalog_error_task_stack() -> Result<()> {
+    let catalog_builder = CatalogBuilder::new();
+    catalog_builder.add(Arc::new(Generator::<TestObj>::new_constant(
+        "a@1".parse()?,
+        move |_ctx| bail!("generator failed"),
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    let error_string = catalog
+        .build_blocking::<TestObj>(&"a@1".parse()?)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error_string.contains("while generating testobj `a@1`"),
+        "actual error: {error_string:?}",
+    );
+    assert!(
+        error_string.contains("generator failed"),
+        "actual error: {error_string:?}",
+    );
+
+    Ok(())
+}

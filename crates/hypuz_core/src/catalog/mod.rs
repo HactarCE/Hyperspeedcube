@@ -185,18 +185,22 @@ impl Catalog {
                 // Generate
                 let canonicalized_id = generator.canonicalize(build_ctx.id().clone());
                 let mut result = if canonicalized_id != *build_ctx.id() {
-                    build_ctx.build_blocking(&canonicalized_id) // redirect
+                    build_ctx
+                        .build_blocking(&canonicalized_id)
+                        .map_err(|e| build_ctx.error(e))
                 } else {
                     build_ctx.push_task(format!(
                         "generating {} `{}`",
                         T::catalog_type_name(),
                         build_ctx.id(),
                     ));
-                    let result = (generator.generate)(build_ctx.clone());
+                    // Call `build_ctx.error()` before `pop_task()` so it
+                    // captures the whole task stack.
+                    let result =
+                        (generator.generate)(build_ctx.clone()).map_err(|e| build_ctx.error(e));
                     build_ctx.pop_task();
                     result
-                }
-                .map_err(|e| build_ctx.error(e));
+                };
 
                 // Run hooks
                 if let Ok(obj) = &mut result
