@@ -1,7 +1,15 @@
+use std::time::Duration;
+
 use log::Level;
 
 use super::*;
 use crate::LogLine;
+
+/// How often a build checks for cancellation while waiting for a subrequest.
+///
+/// A canceled build must not keep waiting for a subrequest that other requests
+/// are still using, so the wait is bounded by this interval.
+const CANCEL_CHECK_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Context when building an object in the catalog.
 ///
@@ -94,6 +102,22 @@ impl BuildCtx {
         self.0.request_state.lock().task_stack.pop();
     }
 
+    /// Installs the subrequest in this build's state.
+    ///
+    /// Returns a guard that removes the subrequest when dropped, so that no
+    /// return path can leave it installed.
+    ///
+    /// Returns an error if there was already a subrequest in progress.
+    fn install_subrequest(&self, request: &GenericRequest) -> Result<InstalledSubrequest> {
+        let mut state_guard = self.0.request_state.lock();
+        if state_guard.subrequest.is_some() {
+            bail!("parallel subrequests are not allowed");
+        }
+        state_guard.subrequest = Some(request.clone());
+        drop(state_guard);
+        Ok(InstalledSubrequest(Arc::clone(&self.0.request_state)))
+    }
+
     /// Builds a catalog object by ID.
     ///
     /// This is a wrapper around [`Catalog::build_blocking()`] that ensures
@@ -112,51 +136,37 @@ impl BuildCtx {
 
                 // Move the subrequest into `self.0.request_state` so that it is
                 // dropped if the original request is dropped.
-                let mut request_data_guard = self.0.request_state.lock();
-                if request_data_guard.subrequest.is_some() {
-                    drop(request_data_guard);
-                    // Drop our handle first, so that the request can still be
-                    // canceled if nobody else wants it.
-                    drop(generic_request);
-                    // Fulfill a build created here, for the benefit of any other
-                    // requester, before rejecting the parallel subrequest.
-                    if let Some(f) = call_if_new {
-                        std::thread::spawn(f);
+                let installed_subrequest = match self.install_subrequest(&generic_request) {
+                    Ok(installed) => installed,
+                    Err(e) => {
+                        drop(generic_request); // do not prevent cancellation of subrequest
+                        if let Some(f) = call_if_new {
+                            // Still complete the build in case someone else
+                            // requested it after we requested it.
+                            std::thread::spawn(f);
+                        }
+                        return Err(e);
                     }
-                    bail!("parallel subrequests are not allowed");
-                }
-                request_data_guard.subrequest = Some(generic_request.clone());
-                drop(request_data_guard);
+                };
 
                 // Check for cycles after installing the subrequest, but with
                 // the mutex unlocked.
-                let cycle_check = generic_request.check_for_subrequest_cycle(&self.0.request_state);
+                generic_request.check_for_subrequest_cycle(&self.0.request_state)?;
+
                 drop(generic_request); // do not prevent cancellation of subrequest
-                if let Err(e) = cycle_check {
-                    // Remove the subrequest (so it can be canceled) and
-                    // complete construction with an error.
-                    let subrequest = self.0.request_state.lock().subrequest.take();
-                    drop(subrequest);
-                    return Err(e);
-                }
 
                 // Build the object and/or wait until it has been built.
-                //
-                // A build is fulfilled even if this build is canceled after it
-                // starts, because another request may be waiting for it. Its
-                // result is discarded below.
                 if let Some(f) = call_if_new {
                     f();
                 }
-                waiter.wait();
+                // A shared subrequest can keep building for another requester,
+                // so wait with a timeout and stop early if this build is
+                // canceled.
+                while !waiter.wait_timeout(CANCEL_CHECK_INTERVAL) {
+                    self.cancel_if_unrequested()?;
+                }
 
-                // Remove the subrequest before the cancellation check below, so
-                // that a canceled build does not leave it installed. If the drop
-                // handler already took it, this does nothing.
-                let subrequest = self.0.request_state.lock().subrequest.take();
-                // Drop the subrequest only after releasing the lock, because
-                // dropping it may recursively lock more request state.
-                drop(subrequest);
+                drop(installed_subrequest);
 
                 // The object should already be built. The error case here
                 // should be impossible because we have already caught
@@ -423,4 +433,19 @@ pub struct GeneratorParamValidation {
     ///
     /// This can be used to generate metadata for a generator itself.
     pub allow_empty: bool,
+}
+
+/// Removes a build's subrequest from its state when dropped.
+///
+/// This makes it impossible for an early return to leave a subrequest
+/// installed.
+struct InstalledSubrequest(Arc<Mutex<GenericRequestState>>);
+
+impl Drop for InstalledSubrequest {
+    fn drop(&mut self) {
+        let subrequest = self.0.lock().subrequest.take();
+        // Drop it only after releasing the lock, because dropping it may
+        // recursively lock more request state.
+        drop(subrequest);
+    }
 }

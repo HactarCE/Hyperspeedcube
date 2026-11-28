@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 
 /// Flag that wakes waiting threads when it is dropped.
@@ -49,6 +51,19 @@ impl Waiter {
     pub fn wait(self) {
         let (mutex, condvar) = &*self.0;
         condvar.wait_while(&mut mutex.lock(), |is_done| !*is_done);
+    }
+
+    /// Waits until the flag is set or a timeout elapses.
+    ///
+    /// Returns whether the flag is set. Spurious wakeups are possible, so a
+    /// `false` return does not mean the timeout elapsed.
+    pub fn wait_timeout(&self, timeout: Duration) -> bool {
+        let (mutex, condvar) = &*self.0;
+        let mut is_done = mutex.lock();
+        if !*is_done {
+            condvar.wait_for(&mut is_done, timeout);
+        }
+        *is_done
     }
 
     /// Returns whether the flag is set.

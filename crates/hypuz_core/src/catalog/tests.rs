@@ -514,3 +514,57 @@ fn test_catalog_cycle_at_max_depth() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn test_catalog_cancel_stops_waiting_for_subrequest() -> Result<()> {
+    let allow_completion = Arc::new(AtomicBool::new(false));
+    let returned = Arc::new(AtomicBool::new(false));
+    let allow_completion_ref = Arc::clone(&allow_completion);
+    let returned_ref = Arc::clone(&returned);
+
+    let catalog_builder = CatalogBuilder::new();
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "a@1".parse()?,
+        move |ctx| {
+            // The error is irrelevant: the point is that this returns promptly.
+            let _ = ctx.build_str_blocking::<TestObj>("b");
+            returned_ref.store(true, Relaxed);
+            Ok(Arc::new(TestObj::from_ctx(ctx, 1)))
+        },
+    )))?;
+    catalog_builder.add(Arc::new(Generator::new_constant(
+        "b@1".parse()?,
+        move |ctx| {
+            while !allow_completion_ref.load(Relaxed) {
+                ctx.cancel_if_unrequested()?;
+                sleep_ms(10);
+            }
+            Ok(Arc::new(TestObj::from_ctx(ctx, 2)))
+        },
+    )))?;
+    let catalog = catalog_builder.build()?;
+
+    // Keep `b` requested, so that it keeps building after `a` is canceled.
+    let b_request = catalog.build::<TestObj>(&"b".parse()?);
+    sleep_ms(50);
+    let a_request = catalog.build::<TestObj>(&"a".parse()?);
+    sleep_ms(50);
+    assert!(!returned.load(Relaxed), "`a` should be waiting for `b`");
+
+    // Cancel `a`; `b` is still wanted, so this must not wait for `b`.
+    drop(a_request);
+    for _ in 0..50 {
+        if returned.load(Relaxed) {
+            break;
+        }
+        sleep_ms(10);
+    }
+    assert!(returned.load(Relaxed), "`a` did not stop waiting for `b`");
+
+    // Clean up.
+    allow_completion.store(true, Relaxed);
+    drop(b_request);
+    sleep_ms(50);
+
+    Ok(())
+}
