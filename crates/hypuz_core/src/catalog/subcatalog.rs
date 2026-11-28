@@ -148,7 +148,7 @@ impl<T: CatalogObject> SubCatalog<T> {
 
                 let inner = RequestInner::Requested {
                     catalog: catalog.clone(),
-                    generic_request: GenericRequest { data: request_data },
+                    generic_request: GenericRequest::new(request_data),
                 };
                 (Request::new(id, inner), true)
             }

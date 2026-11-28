@@ -12,6 +12,7 @@
 //! those types in order.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
@@ -217,19 +218,83 @@ impl<T> Clone for RequestInner<T> {
     }
 }
 
-/// Wrapper around [`GenericRequestData`] that cancels a task when it is
-/// dropped, if there are no other [`GenericRequest`]s alive. See
+/// Wrapper around [`GenericRequestData`] that tracks the number of handles and
+/// cancels a task when the last [`GenericRequest`] is dropped. See
 /// [`GenericRequestData`] for more info.
 ///
 /// This is contained within [`RequestInner`].
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct GenericRequest {
     pub(super) data: Arc<GenericRequestData>,
 }
 
+impl GenericRequest {
+    /// Constructs a new request handle.
+    pub(super) fn new(data: Arc<GenericRequestData>) -> Self {
+        data.handle_count.fetch_add(1, Ordering::Relaxed);
+        Self { data }
+    }
+
+    /// Cancels the request if it has not completed yet.
+    ///
+    /// This is called when the last [`GenericRequest`] handle is dropped, and
+    /// only if the cache entry still belongs to this attempt.
+    ///
+    /// This requires `&mut self` for correctness to guarantee that this is the
+    /// only reference to the [`GenericRequest`].
+    fn cancel_if_last_handle<T: CatalogObject>(&mut self) {
+        // We check the handle count again because a new request may have been
+        // created after the count reached zero but before the cache lock was
+        // acquired. A new handle could only be created by cloning the `Arc` in
+        // the cache, so acquiring the cache lock prevents a new handle from
+        // being created if this is indeed the last one.
+        if let Some(subcatalog) = self.data.catalog.get_subcatalog::<T>()
+            && let mut cache_guard = subcatalog.cache.lock()
+            && self.data.handle_count.load(Ordering::Relaxed) == 0
+            && let hash_map::Entry::Occupied(hash_map_entry) =
+                cache_guard.entry(self.data.id.to_string())
+            && let CacheEntry::Building { request_data, .. } = hash_map_entry.get()
+            && Arc::ptr_eq(&self.data, request_data)
+        {
+            // Take the subrequest and set the cancel flag while the lock is held,
+            // so a concurrent `build_blocking()` either sees the subrequest or sees
+            // the flag.
+            let mut state_guard = self.data.state.lock();
+            let subrequest = state_guard.subrequest.take();
+            self.data.cancel_flag.cancel();
+            drop(state_guard);
+
+            // Removing the entry drops `_notify` and wakes waiters; they'll see the
+            // cancel flag.
+            hash_map_entry.remove();
+            drop(cache_guard);
+
+            // Drop the subrequest only after everything has been unlocked again
+            // because it may recurse.
+            drop(subrequest);
+        }
+    }
+}
+
+impl Clone for GenericRequest {
+    fn clone(&self) -> Self {
+        // can't `#[derive(Clone)]` because we must increment the handle count
+        Self::new(Arc::clone(&self.data))
+    }
+}
+
 impl Drop for GenericRequest {
     fn drop(&mut self) {
-        (self.data.call_when_generic_request_is_dropped)();
+        // `handle_count` is tracked explicitly instead of inferred from
+        // `Arc::strong_count()` because the strong count is not decremented
+        // until after this method returns, so two concurrent drops could both
+        // see a count that is too high.
+        //
+        // This check is not strictly necessary, but it saves checking a lock
+        // inside `call_when_last_handle_is_dropped` in the common case.
+        if self.data.handle_count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            (self.data.call_when_last_handle_is_dropped)(self);
+        }
     }
 }
 
@@ -275,6 +340,8 @@ fn format_id_chain(chain: &[GenericRequest]) -> String {
 /// entry is removed and then the `subrequest` field is dropped, which may
 /// recursively cause another cache entry to be removed, etc.
 pub(super) struct GenericRequestData {
+    /// Catalog that this request belongs to.
+    pub(super) catalog: Catalog,
     /// ID that the request was made with.
     ///
     /// This may differ from the ID of the resulting object, in the case of an
@@ -290,7 +357,12 @@ pub(super) struct GenericRequestData {
     /// to check it without having to lock a mutex.
     pub(super) cancel_flag: CancelFlag,
 
-    pub(super) call_when_generic_request_is_dropped: Box<dyn Send + Sync + Fn()>,
+    /// Number of [`GenericRequest`] handles to this request.
+    pub(super) handle_count: AtomicUsize,
+    /// Cancels the request if it has not completed yet.
+    ///
+    /// Called exactly once, when the last [`GenericRequest`] handle is dropped.
+    pub(super) call_when_last_handle_is_dropped: fn(&mut GenericRequest),
 }
 
 impl fmt::Debug for GenericRequestData {
@@ -300,6 +372,7 @@ impl fmt::Debug for GenericRequestData {
             .field("state", &self.state)
             .field("waiter", &self.waiter)
             .field("cancel_flag", &self.cancel_flag)
+            .field("handle_count", &self.handle_count)
             .finish_non_exhaustive()
     }
 }
@@ -310,52 +383,14 @@ impl GenericRequestData {
         id: CatalogId,
         waiter: Waiter,
     ) -> Arc<Self> {
-        let state = Arc::new(Mutex::new(GenericRequestState::default()));
-        let cancel_flag = CancelFlag::new();
-        Arc::new_cyclic(|this| {
-            let this = this.clone();
-            GenericRequestData {
-                id: id.clone(),
-                state: Arc::clone(&state),
-                waiter,
-                cancel_flag: cancel_flag.clone(),
-
-                call_when_generic_request_is_dropped: Box::new(move || {
-                    // Cancel the request if this is the last request (not
-                    // including the `Arc<GenericRequestData>` inside the
-                    // subcatalog).
-
-                    // Set cancellation flag, remove cache entry, and drop
-                    // subrequest if there is one.
-                    if let Some(subcatalog) = catalog.get_subcatalog::<T>()
-                        && let mut cache_guard = subcatalog.cache.lock()
-                        && let hash_map::Entry::Occupied(hash_map_entry) =
-                            cache_guard.entry(id.to_string())
-                        && let CacheEntry::Building { request_data, .. } = hash_map_entry.get()
-                        && this.ptr_eq(&Arc::downgrade(request_data))
-                        // 1 for the `GenericRequest` being dropped + 1 for the
-                        // cache entry
-                        && this.strong_count() <= 2
-                    {
-                        // Take the subrequest and set the cancel flag while the
-                        // lock is held, so a concurrent `build_blocking()`
-                        // either sees the subrequest or sees the flag.
-                        let mut state_guard = state.lock();
-                        let subrequest = state_guard.subrequest.take();
-                        cancel_flag.cancel();
-                        drop(state_guard);
-
-                        // Removing the entry drops `_notify` and wakes waiters;
-                        // they'll see the cancel flag.
-                        hash_map_entry.remove();
-                        drop(cache_guard);
-
-                        // Drop the subrequest only after everything has been
-                        // unlocked again because it may recurse.
-                        drop(subrequest);
-                    }
-                }),
-            }
+        Arc::new(Self {
+            catalog,
+            id,
+            state: Arc::new(Mutex::new(GenericRequestState::default())),
+            waiter,
+            cancel_flag: CancelFlag::new(),
+            handle_count: AtomicUsize::new(0),
+            call_when_last_handle_is_dropped: GenericRequest::cancel_if_last_handle::<T>,
         })
     }
 

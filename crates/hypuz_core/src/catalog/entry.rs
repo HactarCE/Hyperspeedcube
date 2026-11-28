@@ -31,9 +31,7 @@ impl<T: CatalogObject> CacheEntry<T> {
         match self {
             CacheEntry::Building { request_data, .. } => RequestInner::Requested {
                 catalog: catalog.clone(),
-                generic_request: GenericRequest {
-                    data: Arc::clone(request_data),
-                },
+                generic_request: GenericRequest::new(Arc::clone(request_data)),
             },
             CacheEntry::Done(result) => RequestInner::Precomputed(result.clone()),
         }
