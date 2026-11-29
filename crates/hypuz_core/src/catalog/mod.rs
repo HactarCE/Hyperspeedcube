@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use eyre::{Context, OptionExt, Result, bail, eyre};
 use itertools::Itertools;
-use parking_lot::{Condvar, MappedMutexGuard, Mutex, MutexGuard};
+use parking_lot::{MappedMutexGuard, Mutex, MutexGuard};
 use serde::Serialize;
 
 mod builder;
@@ -21,7 +21,6 @@ mod generator;
 mod hook;
 mod list;
 mod menu;
-mod notify;
 mod object;
 mod params;
 mod request;
@@ -36,12 +35,12 @@ pub use hook::CatalogHook;
 pub use hsc_cli_types::catalog_id::*;
 pub use list::*;
 pub use menu::*;
-pub use notify::{NotifyWhenDropped, Waiter};
 pub use object::*;
 pub use params::*;
 pub use request::*;
 pub use subcatalog::*;
 
+use crate::notify::{NotifyWhenDropped, Waiter};
 use crate::{ColorSystem, Logger, Puzzle, TagSet, TwistSystem, Version};
 
 /// Error indicating that the building the object was canceled.

@@ -10,6 +10,7 @@ mod components;
 mod lint;
 mod logging;
 mod names;
+mod notify;
 mod puzzle;
 mod rgb;
 pub mod tags;
