@@ -49,6 +49,15 @@ pub mod prelude {
 static CATALOG: LazyLock<Arc<Mutex<Catalog>>> =
     LazyLock::new(|| Arc::new(Mutex::new(Catalog::default())));
 
+/// Global catalog for use in integration tests.
+///
+/// On first use, this is initialized by loading from the HPS files just like in
+/// the Hyperspeedcube application.
+///
+/// This is unsuitable for use in interactive applications because it cannot be
+/// reloaded. Prefer [`load_global_catalog()`] + [`catalog()`].
+pub static TEST_CATALOG: LazyLock<Catalog> = LazyLock::new(build_global_catalog);
+
 /// Returns the global catalog.
 pub fn catalog() -> Catalog {
     CATALOG.lock().clone()
@@ -56,9 +65,15 @@ pub fn catalog() -> Catalog {
 
 /// Reloads all puzzle backends into the global catalog and clears the cache.
 pub fn load_global_catalog() {
-    let new_catalog = CatalogBuilder::default();
-    load_catalog(&new_catalog).expect("error loading catalog");
-    *CATALOG.lock() = new_catalog.build().expect("error building catalog");
+    let new_catalog = build_global_catalog();
+    *CATALOG.lock() = new_catalog;
+}
+
+#[must_use]
+fn build_global_catalog() -> Catalog {
+    let catalog_builder = CatalogBuilder::default();
+    load_catalog(&catalog_builder).expect("error loading catalog");
+    catalog_builder.build().expect("error building catalog")
 }
 
 /// Loads all puzzle backends into a catalog.

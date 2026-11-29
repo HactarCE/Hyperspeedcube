@@ -1065,8 +1065,6 @@ mod tests {
 
     #[test]
     fn test_timestamp_and_reload_solve() {
-        hyperpuzzle::load_global_catalog();
-
         let mut prefs = Preferences::default();
         prefs.online_mode = true;
 
@@ -1130,14 +1128,14 @@ mod tests {
         verify_solve(&saved_solve);
 
         // Reload simulation and save again
-        let mut new_sim = PuzzleSimulation::deserialize(&puzzle, &saved_solve).unwrap();
+        let mut new_sim = PuzzleSimulation::deserialize(&puzzle.into(), &saved_solve).unwrap();
         verify_solve(&new_sim.serialize(true));
     }
 
     #[track_caller]
     fn verify_solve(saved_solve: &Solve) {
         let verify_output = hsc_log::verify::verify(
-            &hyperpuzzle::catalog(),
+            &hyperpuzzle::TEST_CATALOG,
             &saved_solve,
             hsc_log::verify::VerificationOptions::FULL,
         )

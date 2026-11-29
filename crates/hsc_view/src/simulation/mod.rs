@@ -1335,10 +1335,9 @@ solve {
 
     #[test]
     fn test_puzzle_sim_replay_round_trip() {
-        hyperpuzzle::load_global_catalog();
         let (log_file, _) = hsc_log::deserialize(EXAMPLE_REPLAY_FILE).unwrap();
         let original_solve = &log_file.solves[0];
-        let puzzle = hyperpuzzle::catalog()
+        let puzzle = hyperpuzzle::TEST_CATALOG
             .build_blocking(&original_solve.puzzle.id.parse().unwrap())
             .unwrap();
         let sim = PuzzleSimulation::deserialize(&puzzle, original_solve).unwrap();
@@ -1356,8 +1355,7 @@ solve {
 
     #[test]
     fn test_puzzle_twist_with_no_effect() {
-        hyperpuzzle::load_global_catalog();
-        let puzzle = hyperpuzzle::catalog()
+        let puzzle = hyperpuzzle::TEST_CATALOG
             .build_blocking(&"ft_cube(2)".parse().unwrap())
             .unwrap();
         let mut sim = PuzzleSimulation::new(&puzzle);
