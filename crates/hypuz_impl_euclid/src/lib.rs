@@ -65,10 +65,12 @@ pub mod prelude {
     };
 }
 
+/// Returns the ID of the product puzzle and twist system generators.
 pub fn product_base_id() -> VersionedCatalogWord {
     "product@1".parse().expect("bad catalog ID")
 }
 
+/// Returns the ID of the disjoint union color system generator.
 pub fn disjoint_union_base_id() -> VersionedCatalogWord {
     "sum@1".parse().expect("bad catalog ID")
 }
@@ -78,6 +80,7 @@ hypuz_util::typed_index_struct! {
     pub struct AxisOrbit(u16);
 }
 
+/// List containing a value per axis orbit.
 pub type PerAxisOrbit<T> = TiVec<AxisOrbit, T>;
 
 fn product_id<'a>(mut factor_ids: impl ExactSizeIterator<Item = &'a CatalogId>) -> CatalogId {

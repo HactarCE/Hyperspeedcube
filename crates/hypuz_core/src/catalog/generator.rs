@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use log::Level;
-
 use super::*;
-use crate::LogLine;
 
 /// How often a build checks for cancellation while waiting for a subrequest.
 ///
@@ -59,8 +56,8 @@ impl BuildCtx {
     pub fn warn_fn(&self) -> impl Fn(eyre::Report) {
         let l = self.logger().clone();
         move |e| {
-            l.log(LogLine {
-                level: Level::Warn,
+            l.log(crate::LogLine {
+                level: log::Level::Warn,
                 filename: None,
                 msg: format!("{e}"),
                 full: Some(format!("{e:?}")), // include backtrace
@@ -286,6 +283,8 @@ impl<T: CatalogObject> fmt::Display for Generator<T> {
 
 impl<T: CatalogObject> Generator<T> {
     /// Constructs a generator that takes no parameters.
+    ///
+    /// The object is constructed only when requested.
     pub fn new_constant(
         id: VersionedCatalogWord,
         generate: impl 'static + Send + Sync + Fn(BuildCtx) -> Result<Arc<T>>,
@@ -375,10 +374,13 @@ pub type GenerateFn<T> = Box<dyn Send + Sync + Fn(BuildCtx) -> Result<Arc<T>>>;
 /// Subset parameter for a [`Generator`].
 #[derive(Debug, Clone)]
 pub struct GeneratorSubsetParam {
-    /// Available subsets.
+    /// Available subsets. Only one of these may be selected at a time.
     ///
-    /// Most of the time, either this list is empty or the only options are
-    /// `rot` and `refl` (for a rotational or reflection puzzle, respectively).
+    /// Examples:
+    ///
+    /// - `rot`, `refl`
+    /// - `doc`, `jumbl`
+    /// - `doc`, `jumbl1`, `jumbl2`
     pub options: Vec<GeneratorSubsetParamValue>,
     /// Default subset to use when constructing the object, in case the ID does
     /// not specify.

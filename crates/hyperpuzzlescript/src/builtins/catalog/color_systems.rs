@@ -54,6 +54,9 @@ pub fn define_in(
         /// - `colors: List[Map]` — List of colors
         /// - `schemes: List[List]?` — List of color schemes
         /// - `default: Str?` — Name of the default color scheme
+        ///
+        /// Inside the callback, the puzzle ID is accessible using the special
+        /// variable `#id`.
         #[kwargs(kwargs)]
         fn add_color_system(ctx: EvalCtx) -> () {
             let hps_gen = super::generators::hps_generator_from_kwargs(ctx, kwargs)?;
