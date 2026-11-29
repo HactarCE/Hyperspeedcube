@@ -236,11 +236,16 @@ add_puzzle(id = "ngon_ft_astral@1", name = "Astral FT Polygon Generator",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
-                min_angle = π/n * (floor(n/2)+1) // angle between nearest non-parallel planes
+                min_angle = π - π/n * (floor(n/2)+1) // angle between nearest non-parallel planes
                 recip_max_intersection_radius = cos(min_angle) // reciprocal of outermost intersection, assuming cut depth = 1
                 cut_depth_lower_bound = cos(min_angle) * if floor(n/2).is_odd() { shape.inradius } else { shape.circumradius }
-                #puz.cuts.A = [cut_depth_lower_bound/2]
-                #puz.is_full_cut.A = n == 3
+                d = cut_depth_lower_bound/2
+                if n.is_even() {
+                    #puz.cuts.A = [d, -d]
+                } else {
+                    #puz.cuts.A = [d]
+                }
+                #puz.is_full_cut.A = true
             },
         }
     },
