@@ -192,7 +192,7 @@ add_twist_system(id = "600cell_ft@1", name = "FT 600-Cell",
 //-----------------//
 
 common_4simplex = #{
-    tags = #{ author = "Andrew Farkas" },
+    tags = #{ author = "Andrew Farkas", leaderboard = true },
     engine = "euclid",
     ndim = 4,
     colors = "4simplex",
@@ -277,6 +277,7 @@ add_puzzle(id = "hypercube_ft@1", name = ["N-Layer FT Hypercube", "n^4", "NxNxNx
                 #puz.cuts.R = @util/cuts/ft.cube(4, layers)
                 #puz.is_full_cut.R = true
             },
+            tags = #{ leaderboard = layers > 1 }
         }
     }
 )
@@ -287,7 +288,7 @@ add_puzzle(id = "hypercube_ft@1", name = ["N-Layer FT Hypercube", "n^4", "NxNxNx
 
 fn def_16cell_ft(cut_depths: List[Num], **kwargs) {
     add_puzzle(
-        tags = #{ author = "Andrew Farkas" },
+        tags = #{ author = "Andrew Farkas", leaderboard = true },
         engine = "euclid",
         ndim = 4,
         colors = "16cell",
@@ -349,7 +350,7 @@ def_24cell_ft([2/3, 1/3], id = "24cell_ft_hybrid_1_5@1", name = ["FT 24-Cell 1 +
 
 fn def_120cell_ft(cut_depths: List[Num], **kwargs) {
     add_puzzle(
-        tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
+        tags = #{ author = ["Andrew Farkas", "Milo Jacquet"], leaderboard = true },
         engine = "euclid",
         ndim = 4,
         colors = "120cell",
@@ -373,7 +374,7 @@ def_120cell_ft([0], id = "120cell_ft_half@1", name = "Half-Cut 120-Cell")
 
 fn def_600cell_ft(cut_depths: List[Num], **kwargs) {
     add_puzzle(
-        tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
+        tags = #{ author = ["Andrew Farkas", "Milo Jacquet"], leaderboard = true },
         engine = "euclid",
         ndim = 4,
         colors = "600cell",
