@@ -55,6 +55,12 @@ impl Value {
         span: crate::BUILTIN_SPAN,
     };
 
+    /// Constructs a value at the given span.
+    pub fn new(data: impl Into<ValueData>, span: Span) -> Self {
+        let data = data.into();
+        Self { data, span }
+    }
+
     /// Returns whether `self` and `other` are equal, or returns an error if
     /// they are both of a type that cannot be compared.
     pub fn eq(&self, other: &Self, span: Span) -> Result<bool> {

@@ -3036,6 +3036,7 @@ dependencies = [
  "log",
  "oklab",
  "parking_lot 0.13.0",
+ "regex",
  "thiserror 2.0.21",
  "walkdir",
 ]

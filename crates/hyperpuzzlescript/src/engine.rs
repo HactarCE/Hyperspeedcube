@@ -23,7 +23,6 @@
 
 use std::sync::Arc;
 
-use ecow::eco_format;
 use ecow::string::ToEcoString;
 use hypuz_core::{
     BuildCtx, CatalogBuilder, CatalogObject, Generator, GeneratorParam, GeneratorParamValidation,
@@ -78,8 +77,7 @@ impl HpsEngineError {
     pub fn to_full_diagnostic(self, span: Span) -> FullDiagnostic {
         match self {
             HpsEngineError::Hps(full_diagnostic) => full_diagnostic,
-            // Alternate formatting includes more detail for `eyre::Report`s.
-            HpsEngineError::Eyre(report) => crate::Error::User(eco_format!("{report:#}")).at(span),
+            HpsEngineError::Eyre(report) => FullDiagnostic::from_eyre(report, span),
         }
     }
 }

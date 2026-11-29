@@ -137,7 +137,7 @@ macro_rules! hps_fns {
                         let $ctx = ctx;
                         $crate::unpack_kwargs!(kwargs);
                         let ret: $ret = $body;
-                        Ok($crate::ValueData::from(ret).at($crate::BUILTIN_SPAN))
+                        Ok($crate::Value::new(ret, $crate::BUILTIN_SPAN))
                     }),
                     debug_info: $crate::FnDebugInfo::Internal($fn_name),
                     parent_scope: None, // built-in functions never modify local variables

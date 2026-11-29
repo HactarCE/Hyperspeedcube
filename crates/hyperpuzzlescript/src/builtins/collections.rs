@@ -165,7 +165,7 @@ pub fn define_in(builtins: &mut Builtins<'_>) -> Result<()> {
         // Maps
         ("keys", |ctx, m: Arc<Map>| -> List {
             m.keys()
-                .map(|k| ValueData::from(&**k).at(ctx.caller_span))
+                .map(|k| Value::new(&**k, ctx.caller_span))
                 .collect()
         }),
         ("values", |_, m: Arc<Map>| -> List {

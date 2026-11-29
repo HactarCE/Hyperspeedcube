@@ -1,4 +1,5 @@
 use ariadne::Fmt;
+use ecow::eco_format;
 
 use super::{Diagnostic, Error, ReportBuilder, TracebackLine};
 use crate::{ErrorExt, FileId, HpsThreadPanic, Span, Value};
@@ -94,6 +95,12 @@ impl FullDiagnostic {
             *expected = t;
         }
         self
+    }
+
+    /// Constructs an error from an [`eyre::Report`].
+    pub fn from_eyre(report: eyre::Report, span: Span) -> FullDiagnostic {
+        // Alternate formatting includes more detail for `eyre::Report`s.
+        Error::User(eco_format!("{report:#}")).at(span)
     }
 }
 
