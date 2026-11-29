@@ -3,8 +3,9 @@
 //! These tests mostly just exercise the puzzle implementation, which contains
 //! test assertions scattered throughout.
 
-use hypuz_core::{Mesh, Puzzle, ScrambleParams, ScrambleType, math::RotDir};
-use hypuz_impl_euclid::{NdEuclidPuzzleGeometry, SymmetricTwistSystemComponent};
+use hypuz_core::math::RotDir;
+use hypuz_core::{Puzzle, ScrambleParams, ScrambleType};
+use hypuz_impl_euclid::NdEuclidPuzzleGeometry;
 
 use crate::{catalog, load_global_catalog};
 
