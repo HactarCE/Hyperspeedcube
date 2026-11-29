@@ -16,7 +16,8 @@ pub use scope::{Builtins, ParentScope, Scope};
 pub use special::SpecialVariables;
 
 use crate::{
-    ErrorExt, FileId, FullDiagnostic, HpsEngine, Map, Result, Span, Value, ValueData, Warning, ast,
+    ErrorExt, FileId, FullDiagnostic, HpsEngine, Map, Result, Span, Spanned, Str, Value, ValueData,
+    Warning, ast,
 };
 
 /// Script runtime.
@@ -38,6 +39,9 @@ pub struct Runtime {
     /// Number of warnings and errors reported since the last time this counter
     /// was reset.
     pub diagnostic_count: usize,
+
+    /// Cache of compiled regexes.
+    regex_cache: HashMap<Str, regex::Regex>,
 }
 
 impl fmt::Debug for Runtime {
@@ -60,6 +64,8 @@ impl Default for Runtime {
                 eprintln!("[{filename}] {}", e.formatted(files));
             }),
             diagnostic_count: 0,
+
+            regex_cache: HashMap::new(),
         }
     }
 }
@@ -262,6 +268,20 @@ impl Runtime {
     /// Returns a function that can be used to report warnings.
     pub fn warnf_at<T: ToString>(&mut self, span: Span) -> impl FnMut(T) {
         move |msg| self.warn_at(span, msg.to_string())
+    }
+
+    /// Compiles a regex, returning a cached one if possible.
+    pub fn compile_regex(
+        &mut self,
+        (regex_str, regex_span): Spanned<Str>,
+    ) -> Result<&regex::Regex> {
+        match self.regex_cache.entry(regex_str) {
+            std::collections::hash_map::Entry::Occupied(e) => Ok(e.into_mut()),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let regex = regex::Regex::new(e.key()).at(regex_span)?;
+                Ok(e.insert(regex))
+            }
+        }
     }
 }
 

@@ -31,6 +31,7 @@ indexmap.workspace = true
 itertools.workspace = true
 log.workspace = true
 parking_lot.workspace = true
+regex.workspace = true
 thiserror.workspace = true
 walkdir.workspace = true
 

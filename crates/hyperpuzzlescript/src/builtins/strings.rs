@@ -3,7 +3,7 @@
 use ecow::{EcoString, eco_format};
 use itertools::Itertools;
 
-use crate::{Builtins, Error, ErrorExt, ListOf, Num, Result, Span, Str, ValueData};
+use crate::{Builtins, Error, ErrorExt, ListOf, Num, Result, Span, Spanned, Str, ValueData};
 
 /// Adds the built-in operators and functions.
 pub fn define_in(builtins: &mut Builtins<'_>) -> Result<()> {
@@ -55,20 +55,72 @@ pub fn define_in(builtins: &mut Builtins<'_>) -> Result<()> {
         ("chr", |_, (n, n_span): i64| -> Str {
             eco_format!("{}", int_to_char(n, n_span)?)
         }),
-        // Splitting
-        ("split", |ctx, s: Str, pattern: Str| -> ListOf<&str> {
-            s.split(&*pattern)
-                .map(|sub| (sub, ctx.caller_span))
-                .collect_vec()
+        // Search predicates
+        ("contains", |_, haystack: Str, needle: Str| -> bool {
+            haystack.contains(&*needle)
+        }),
+        ("starts_with", |_, haystack: Str, needle: Str| -> bool {
+            haystack.starts_with(&*needle)
+        }),
+        ("ends_with", |_, haystack: Str, needle: Str| -> bool {
+            haystack.ends_with(&*needle)
         }),
         // Other operations
         ("rev", |_, s: Str| -> Str {
             s.chars().rev().collect::<EcoString>()
         }),
-        ("contains", |_, haystack: Str, needle: Str| -> bool {
-            haystack.contains(&*needle)
-        }),
-    ])
+    ])?;
+
+    // Regex functions
+    builtins.set_fns(hps_fns![
+        /// Splits `source` by every occurrence of the regex `regex`.
+        ///
+        /// See the [Rust regex
+        /// docs](https://docs.rs/regex/latest/regex/#syntax) for supported
+        /// features, and use [regex101](https://regex101.com/?flavor=rust) for
+        /// testing.
+        fn split_regex(ctx: EvalCtx, haystack: Str, regex: Spanned<Str>) -> ListOf<&str> {
+            ctx.runtime
+                .compile_regex(regex)?
+                .split(&haystack)
+                .map(|s| (s, ctx.caller_span))
+                .collect_vec()
+        }
+
+        /// Returns whether `haystack` contains a match for the regex `regex`.
+        ///
+        /// See the [Rust regex
+        /// docs](https://docs.rs/regex/latest/regex/#syntax) for supported
+        /// features, and use [regex101](https://regex101.com/?flavor=rust) for
+        /// testing.
+        fn matches_regex(ctx: EvalCtx, haystack: Str, regex: Spanned<Str>) -> bool {
+            ctx.runtime.compile_regex(regex)?.is_match(&haystack)
+        }
+
+        /// Replaces all occurrences of the regex `regex` in `haystack` with
+        /// `replacement`.
+        ///
+        /// See the [Rust regex
+        /// docs](https://docs.rs/regex/latest/regex/#syntax) for supported
+        /// features, and use [regex101](https://regex101.com/?flavor=rust) for
+        /// testing. In particular: `replacement` may use `$0` to refer to the
+        /// whole capture, and `$1`, `$2`, etc. to refer to specific capture
+        /// groups.
+        fn replace_regex(
+            ctx: EvalCtx,
+            haystack: Str,
+            regex: Spanned<Str>,
+            replacement: Str,
+        ) -> Str {
+            haystack.replace(
+                &ctx.runtime
+                    .compile_regex(regex)?
+                    .replace(&haystack, &*replacement),
+                &replacement,
+            )
+        }
+    ])?;
+    Ok(())
 }
 
 fn int_to_char(n: i64, n_span: Span) -> Result<char> {
