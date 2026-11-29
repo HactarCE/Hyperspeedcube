@@ -45,6 +45,8 @@ pub struct ViewPreferences {
     /// Whether to use bilinear sampling instead of nearest-neighbor sampling to
     /// upscale the render.
     pub downscale_interpolate: bool,
+    /// Whether to anti-alias outlines.
+    pub outline_antialiasing: bool,
 }
 impl Default for ViewPreferences {
     fn default() -> Self {
@@ -71,6 +73,7 @@ impl Default for ViewPreferences {
 
             downscale_rate: 1,
             downscale_interpolate: true,
+            outline_antialiasing: true,
         }
     }
 }

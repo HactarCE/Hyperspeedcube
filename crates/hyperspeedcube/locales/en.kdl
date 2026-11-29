@@ -634,6 +634,7 @@ prefs {
       title "Performance"
       (HoverStrings)downscale_factor "Downscale factor"
       (HoverStrings)downscale_interpolation "Downscale interpolation"
+      (HoverStrings)outline_antialiasing "Outline anti-aliasing"
     }
     reset "Reset camera"
   }

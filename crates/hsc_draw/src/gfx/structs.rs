@@ -1,4 +1,7 @@
 //! Structs shared between the CPU and GPU (vertices, uniforms, etc.).
+//!
+//! When adding fields to these structs, be sure to add padding fields on the
+//! WGSL side as needed (usually pad to the size of `[f32; 4]`).
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, PartialEq, bytemuck::NoUninit, bytemuck::Zeroable)]
@@ -34,7 +37,6 @@ impl UvVertex {
 /// - `fpzd` = far plane Z divisor = `z_divisor(f)`
 /// - `npzd` = near plane Z divisor = `z_divisor(n)`
 /// - `z0zd` = Z divisor at Z=0 = `z_divisor(0.0)`
-/// -
 #[repr(C)]
 #[derive(Debug, Copy, Clone, PartialEq, bytemuck::NoUninit, bytemuck::Zeroable)]
 pub struct GfxPrecomputedValues {
@@ -163,5 +165,6 @@ pub struct GfxDrawParams {
     /// Rainbow time offset.
     pub rainbow_offset: f32,
 
-    pub padding: i32,
+    /// Whether to anti-alias outlines. (`bool`)
+    pub outline_antialiasing: i32,
 }

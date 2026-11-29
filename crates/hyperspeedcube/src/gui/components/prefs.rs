@@ -623,6 +623,7 @@ pub fn build_view_performance_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences
             dv.range(1..=32).speed(0.1)
         });
         prefs_ui.checkbox(&l.downscale_interpolation, access!(.downscale_interpolate));
+        prefs_ui.checkbox(&l.outline_antialiasing, access!(.outline_antialiasing));
     });
 }
 

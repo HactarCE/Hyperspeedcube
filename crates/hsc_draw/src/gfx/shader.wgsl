@@ -92,7 +92,7 @@ struct DrawParams {
 
     rainbow_offset: f32,
 
-    _padding: i32,
+    outline_antialiasing: i32,
 }
 
 
@@ -957,10 +957,16 @@ fn get_edge_pixel(ray: Ray, polygon: PolygonPixel, screen_space: vec2<f32>, tex_
     );
     edge_coverage -= 1.0 - screen_space_line_rect_area(far_edge_line, screen_space, rect_size);
 
+    // Round coverage to 0 or 1 if anti-aliasing is disabled.
+    var edge_alpha = saturate(edge_coverage);
+    if draw_params.outline_antialiasing == 0 {
+        edge_alpha = round(edge_alpha);
+    }
+
     // Compute lighting.
     let lighting = compute_lighting(normalize(point_on_surface - point_on_line_segment), draw_params.outline_light_intensity);
 
-    out.color = get_color(outline_color_ids[edge_id], lighting, screen_space) * saturate(edge_coverage);
+    out.color = get_color(outline_color_ids[edge_id], lighting, screen_space) * edge_alpha;
     out.depth = edge_depth;
 
     return out;

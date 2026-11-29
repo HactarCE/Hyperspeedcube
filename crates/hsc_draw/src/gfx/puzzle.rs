@@ -477,7 +477,7 @@ impl NdEuclidPuzzleRenderer {
 
                 rainbow_offset: self.init_time.elapsed().subsec_nanos() as f32 / 1_000_000_000.0,
 
-                padding: 0,
+                outline_antialiasing: draw_params.cam.prefs().outline_antialiasing as i32,
             };
             self.gfx
                 .queue
