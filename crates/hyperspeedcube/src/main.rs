@@ -213,6 +213,20 @@ fn error_dialog(title: impl ToString, message: impl ToString) {
     dialog.show();
 }
 
+/// Shows a dialog asking the user to confirm discarding unsaved changes, and
+/// returns `true` if they do confirm. The dialog is only shown if
+/// `needs_confirm_discard` is `true`; if it is `false`, then `true` is returned
+/// unconditionally.
+fn confirm_discard(needs_confirm_discard: bool, description: &str) -> bool {
+    !needs_confirm_discard
+        || rfd::MessageDialog::new()
+            .set_title(L.confirm_discard.title)
+            .set_description(description)
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            == rfd::MessageDialogResult::Yes
+}
+
 fn make_wgpu_configuration() -> eframe::egui_wgpu::WgpuConfiguration {
     let mut wgpu_setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
 

@@ -12,7 +12,7 @@ use eyre::{OptionExt, Result};
 use hcegui::mdi::IconButton;
 use hsc_draw::*;
 use hsc_log::Solve;
-use hsc_prefs::{AnimationPreferences, Preferences};
+use hsc_prefs::{AnimationPreferences, InteractionPreferences, Preferences};
 use hsc_view::{
     DragState, HoverMode, NdEuclidViewState, PuzzleSimLoadError, PuzzleSimulation, PuzzleView,
     PuzzleViewInput,
@@ -247,6 +247,12 @@ impl PuzzleWidget {
         }
     }
 
+    /// Returns whether there are unsaved changes the user might want to save.
+    pub fn needs_confirm_discard(&self, interaction_prefs: &InteractionPreferences) -> bool {
+        self.sim()
+            .is_some_and(|sim| sim.lock().needs_confirm_discard(interaction_prefs))
+    }
+
     /// Draws the puzzle in the UI and handles input.
     pub fn ui(
         &mut self,
@@ -358,7 +364,12 @@ impl PuzzleWidget {
         let (r, target_size) = allocate_puzzle_response(ui, view.downscale_rate());
 
         if r.has_focus() {
-            if ui.input(|input| input.key_pressed(egui::Key::F5)) {
+            if ui.input(|input| input.key_pressed(egui::Key::F5))
+                && crate::confirm_discard(
+                    view.sim.lock().needs_confirm_discard(&prefs.interaction),
+                    L.confirm_discard.reload,
+                )
+            {
                 self.reload();
                 // Don't even try to redraw the puzzle. Just wait for the next
                 // frame.

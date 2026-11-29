@@ -423,8 +423,13 @@ impl AppUi {
     ///
     /// Returns `true` if there is no puzzle views.
     pub(crate) fn confirm_discard_all_puzzles(&mut self, description: &str) -> bool {
-        self.app
-            .confirm_discard_puzzles(self.puzzle_widgets(), description)
+        let needs_confirm_discard = self.puzzle_widgets().any(|widget| {
+            widget.lock().sim().is_some_and(|sim| {
+                sim.lock()
+                    .needs_confirm_discard(&self.app.prefs.interaction)
+            })
+        });
+        crate::confirm_discard(needs_confirm_discard, description)
     }
 
     /// Shows a dialog asking the user to confirm discarding the current active
@@ -433,11 +438,14 @@ impl AppUi {
     ///
     /// Returns `true` if there is no active puzzle view.
     pub(crate) fn confirm_discard_active_puzzle(&mut self, description: &str) -> bool {
-        let Some(active_puzzle) = self.app.active_puzzle.widget() else {
-            return true;
-        };
         self.app
-            .confirm_discard_puzzles([&active_puzzle], description)
+            .active_puzzle
+            .with_widget(|puzzle_widget| {
+                let needs_confirm_discard =
+                    puzzle_widget.needs_confirm_discard(&self.app.prefs.interaction);
+                crate::confirm_discard(needs_confirm_discard, description)
+            })
+            .unwrap_or(true)
     }
 }
 
@@ -467,10 +475,14 @@ impl egui_dock::TabViewer for TabViewer<'_> {
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
-        if self
-            .app
-            .confirm_discard_puzzles(tab.puzzle_widget(), L.confirm_discard.close_tab)
-        {
+        let Some(puzzle_widget) = tab.puzzle_widget() else {
+            return OnCloseResponse::Close;
+        };
+        // Don't hold the widget lock across the modal confirmation dialog.
+        let needs_confirm_discard = puzzle_widget
+            .lock()
+            .needs_confirm_discard(&self.app.prefs.interaction);
+        if crate::confirm_discard(needs_confirm_discard, L.confirm_discard.close_tab) {
             OnCloseResponse::Close
         } else {
             OnCloseResponse::Ignore

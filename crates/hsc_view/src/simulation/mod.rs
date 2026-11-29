@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, mpsc};
 
 use hsc_log::{LogEvent, Scramble};
-use hsc_prefs::{AnimationPreferences, InterpolateFn};
+use hsc_prefs::{AnimationPreferences, InteractionPreferences, InterpolateFn};
 use hypermath::pga::Motor;
 use hypermath::{Vector, VectorRef};
 use hyperpuzzle::Timestamp;
@@ -232,6 +232,9 @@ impl PuzzleSimulation {
     }
 
     /// Returns whether the puzzle has unsaved changes.
+    ///
+    /// For deciding whether to show a confirm discard dialog, use
+    /// [`Self::needs_confirm_discard()`] instead.
     pub fn has_unsaved_changes(&self) -> bool {
         self.has_unsaved_changes
     }
@@ -242,6 +245,16 @@ impl PuzzleSimulation {
     /// Marks the puzzle as having unsaved changes.
     pub fn mark_unsaved(&mut self) {
         self.has_unsaved_changes = true;
+    }
+
+    /// Returns whether there are unsaved changes the user might want to save.
+    pub fn needs_confirm_discard(&self, interaction_prefs: &InteractionPreferences) -> bool {
+        if interaction_prefs.confirm_discard_only_when_scrambled && !self.has_been_fully_scrambled()
+        {
+            return false;
+        }
+
+        self.has_unsaved_changes()
     }
 
     /// Returns the scramble, or `None` if the puzzle has not been scrambled.
