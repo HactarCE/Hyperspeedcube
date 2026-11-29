@@ -121,6 +121,17 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
                     .layouter(&mut Query::text_layouter),
             );
 
+            if r.has_focus()
+                && ui.input_mut(|input| {
+                    input.consume_shortcut(&egui::KeyboardShortcut::new(
+                        egui::Modifiers::COMMAND,
+                        egui::Key::Enter,
+                    ))
+                })
+            {
+                app.load_puzzle(&search_query_string);
+            }
+
             let clear_button_rect = r
                 .rect
                 .with_min_x(r.rect.max.x - r.rect.height())

@@ -132,19 +132,26 @@ impl PuzzleWidget {
     }
 
     pub(crate) fn load_puzzle(&mut self, puzzle_id: &str) {
-        self.load(PuzzleWidgetLoading::from_puzzle_id(puzzle_id));
+        self.load(PuzzleWidgetLoading::from_puzzle_id(puzzle_id), false);
     }
     pub(crate) fn load_solve(&mut self, solve: Arc<Solve>, filename: &str) {
-        self.load(PuzzleWidgetLoading::from_solve(solve, filename));
+        self.load(PuzzleWidgetLoading::from_solve(solve, filename), true);
     }
-    fn load(&mut self, puzzle_widget_loading: Result<PuzzleWidgetLoading>) {
+    fn load(&mut self, puzzle_widget_loading: Result<PuzzleWidgetLoading>, is_file: bool) {
         if let Some(old_loading) = self.loading.take() {
             old_loading.cancel_flag.cancel();
         }
 
         match puzzle_widget_loading {
             Ok(loading) => self.loading = Some(loading),
-            Err(e) => crate::error_dialog(L.error_dialog.loading_file, format!("{e:#?}")),
+            Err(e) => crate::error_dialog(
+                if is_file {
+                    L.error_dialog.loading_file
+                } else {
+                    L.error_dialog.building_puzzle
+                },
+                format!("{e:#?}"),
+            ),
         }
     }
     /// Update loading status.
