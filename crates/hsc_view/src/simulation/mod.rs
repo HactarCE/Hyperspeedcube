@@ -935,6 +935,7 @@ impl PuzzleSimulation {
     /// Returns a log file as a string.
     pub fn serialize(&self, replay: bool) -> hsc_log::Solve {
         let puz = self.puzzle_type();
+        let replay = replay && self.replay.is_some();
 
         let mut log = vec![];
         if replay && let Some(events) = &self.replay {

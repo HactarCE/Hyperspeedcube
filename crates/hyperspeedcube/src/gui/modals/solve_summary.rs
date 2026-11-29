@@ -48,7 +48,7 @@ pub struct SolveSummaryModal {
     sim: Arc<Mutex<PuzzleSimulation>>,
     puzzle: Arc<Puzzle>,
 
-    replay: Solve,
+    solve: Solve,
     digest: Arc<[u8]>,
     verification: SolveVerification,
     file_path: Result<PathBuf, String>,
@@ -86,11 +86,11 @@ impl SolveSummaryModal {
 
         let puzzle = Arc::clone(sim_guard.puzzle_type());
 
-        let replay = sim_guard.serialize(true);
+        let solve = sim_guard.serialize(true);
 
         let verification = hsc_log::verify::verify(
             &hyperpuzzle::catalog(),
-            &replay,
+            &solve,
             hsc_log::verify::VerificationOptions::QUICK,
         )?;
 
@@ -105,7 +105,7 @@ impl SolveSummaryModal {
             verification.solution_stm,
         );
         let file_path = hsc_paths::solve_autosave_path(
-            &replay.puzzle.id,
+            &solve.puzzle.id,
             &completion_timestamp_str,
             verification.solution_stm,
         )
@@ -122,13 +122,13 @@ impl SolveSummaryModal {
             sim_guard.start_special_anim();
         }
 
-        let digest = Arc::from(replay.digest_v3());
+        let digest = Arc::from(solve.digest_v3());
 
         let is_leaderboard_eligible = puzzle.meta.tags.has_present("external/leaderboard");
 
         // Immediately timestamp if not yet timestamped
         let mut timestamp_signature = RequestState::Ok(None);
-        if replay.tsa_signature_v3.is_none() {
+        if solve.tsa_signature_v3.is_none() {
             if prefs.online_mode {
                 try_timestamp(&mut timestamp_signature, Arc::clone(&digest));
             } else {
@@ -151,7 +151,7 @@ impl SolveSummaryModal {
             sim: Arc::clone(sim),
             puzzle,
 
-            replay,
+            solve,
             digest,
             verification,
             file_name,
@@ -317,7 +317,7 @@ impl SolveSummaryModal {
                             log_file_name: self.file_name.clone(),
                             log_file_contents: LogFile {
                                 program: Some(crate::PROGRAM.clone()),
-                                solves: vec![self.replay.clone()],
+                                solves: vec![self.solve.clone()],
                             }
                             .serialize(),
                         };
@@ -397,7 +397,7 @@ impl SolveSummaryModal {
         if let RequestState::Ok(signature @ Some(_)) = &mut self.timestamp_signature {
             let mut sim = self.sim.lock();
             sim.tsa_signature_v3 = signature.take();
-            self.replay.tsa_signature_v3 = sim.tsa_signature_v3.clone();
+            self.solve.tsa_signature_v3 = sim.tsa_signature_v3.clone();
 
             // Mark as not yet saved
             self.save_result = None;
@@ -770,7 +770,7 @@ impl SolveSummaryModal {
             file_path,
             LogFile {
                 program: Some(crate::PROGRAM.clone()),
-                solves: vec![self.replay.clone()],
+                solves: vec![self.solve.clone()],
             }
             .serialize(),
         )
@@ -1124,12 +1124,12 @@ mod tests {
         }
 
         // Save from modal when first opened
-        let saved_solve = summary.replay.clone();
+        let saved_solve = summary.solve.clone();
         verify_solve(&saved_solve);
 
         // Save from modal when reopened
         let mut summary = SolveSummaryModal::new(&sim, &mut stats, &prefs).unwrap();
-        let saved_solve = summary.replay.clone();
+        let saved_solve = summary.solve.clone();
         verify_solve(&saved_solve);
 
         // Save from simulation
