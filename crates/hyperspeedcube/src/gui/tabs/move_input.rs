@@ -8,6 +8,12 @@ use crate::app::App;
 use crate::gui::EguiValue;
 
 pub fn show(ui: &mut egui::Ui, app: &mut App) {
+    egui::ScrollArea::vertical()
+        .id_salt(unique_id!())
+        .show(ui, |ui| show_contents(ui, app));
+}
+
+fn show_contents(ui: &mut egui::Ui, app: &mut App) {
     app.active_puzzle.with_opt_view(|view| {
         let Some(view) = view else {
             ui.label(L.no_active_puzzle);
@@ -101,7 +107,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
 
         /*
         let puz = view.puzzle();
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::both().id_salt(unique_id!()).auto_shrink(false).show(ui, |ui| {
             for transform in puz.twists.twists.iter_keys() {
                 if ui.button(&puz.twists.names[transform]).clicked() {
                     let twist = Move::new((), &puz.twists.names[transform], None, 1);
