@@ -1,145 +1,90 @@
-use std::fmt;
 use std::sync::Arc;
 
-use eyre::{OptionExt, Result};
 use hypermath::prelude::*;
 use hypuz_core::prelude::*;
 use itertools::Itertools;
-use parking_lot::Mutex;
 
-use crate::{NamedTwistsList, NdEuclidPuzzleAnimation, NdEuclidPuzzleGeometry, NdEuclidTwistsList};
+use crate::{
+    Attitude, IntersectedLayers, JumbleStop, LayerMap, NdEuclidAxisVectors,
+    NdEuclidPuzzleAnimation, SymmetricTwistSystemComponent,
+};
 
-/// Puzzle render data for an N-dimensional Euclidean puzzle.
-pub struct NdEuclidPuzzleStateRenderData {
-    /// Transform for each piece.
-    pub piece_transforms: PerPiece<pga::Motor>,
+/// Instance of a product puzzle with a particular state.
+#[derive(Debug, Clone)]
+pub struct ProductPuzzleState {
+    pub(crate) ty: Arc<Puzzle>,
+    pub(crate) twists: Arc<SymmetricTwistSystemComponent>,
+    pub(crate) piece_points: Arc<PerPiece<Vec<Point>>>,
+    pub(crate) layer_maps: Arc<PerAxis<LayerMap>>,
+    pub(crate) axis_vectors: Arc<NdEuclidAxisVectors>,
+    /// Current jumble stop for each layer on each axis, or `None` if this
+    /// puzzle has no jumbling.
+    pub(crate) axis_jumble_states: Option<PerAxis<PerLayer<JumbleStop>>>,
+    pub(crate) piece_attitudes: PerPiece<Attitude>,
 }
 
-impl PuzzleStateRenderData for NdEuclidPuzzleStateRenderData {}
-
-type PerCachedTransform<T> = TiVec<CachedTransform, T>;
-hypuz_core::typed_index_struct! {
-    struct CachedTransform(usize);
-}
-
-// TODO: reconsider this
-#[derive(Debug)]
-struct CachedTransformData {
-    pub motor: pga::Motor,
-    pub rev_motor: pga::Motor,
-    pub transformed_vectors: PerAxis<Option<Vector>>,
-}
-impl CachedTransformData {
-    fn new(motor: pga::Motor, axes: &AxisSystem) -> Self {
-        let transformed_vectors = PerAxis::new_with_len(axes.len());
-        let rev_motor = motor.reverse();
-        Self {
-            motor,
-            rev_motor,
-            transformed_vectors,
-        }
-    }
-    fn reverse_transform_axis_vector(&mut self, axis: Axis, axis_vector: &Vector) -> &Vector {
-        self.transformed_vectors[axis].get_or_insert_with(|| self.rev_motor.transform(axis_vector))
-    }
-}
-
-/// Instance of an N-dimensional Euclidean puzzle with a particular state.
-#[derive(Clone)]
-pub struct NdEuclidPuzzleState {
-    /// Immutable puzzle type info.
-    puzzle_type: Arc<Puzzle>,
-    /// N-dimensional Euclidean puzzle geometry.
-    geom: Arc<NdEuclidPuzzleGeometry>,
-    /// Attitude (position & rotation) of each piece.
-    piece_transforms: PerPiece<CachedTransform>,
-    /// Cached set of possible attitudes of pieces.
-    cached_transforms: Arc<Mutex<PerCachedTransform<CachedTransformData>>>,
-    cached_transform_by_motor: Arc<Mutex<ApproxHashMap<pga::Motor, CachedTransform>>>,
-}
-
-impl fmt::Debug for NdEuclidPuzzleState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NdEuclidPuzzleState")
-            .field("puzzle_type", &self.puzzle_type.meta.name)
-            .field("piece_transforms", &self.piece_transforms)
-            .finish_non_exhaustive()
-    }
-}
-
-impl PuzzleState for NdEuclidPuzzleState {
+impl PuzzleState for ProductPuzzleState {
     fn ty(&self) -> &Arc<Puzzle> {
-        &self.puzzle_type
+        &self.ty
     }
 
     fn clone_dyn(&self) -> BoxDynPuzzleState {
         self.clone().into()
     }
 
-    fn do_twist(&self, twist: &Move) -> Result<Self, TwistError> {
-        let twists = &self
-            .puzzle_type
+    fn do_twist(&self, twist: &Move) -> Result<Self, TwistError>
+    where
+        Self: Sized,
+    {
+        let resolved = self
             .twists
-            .components
-            .get::<NdEuclidTwistsList>()
-            .map_err(|_| TwistError::Internal)?;
+            .resolve_twist(twist)
+            .map_err(|_| TwistError::Unknown)?;
+        let attitude_delta = Attitude {
+            element: resolved.group_elem,
+            jumble_offset: resolved.jumble_offset_motor(&self.twists.axis_vectors),
+        };
+        let axis = resolved.primary;
 
-        let twist_id = self
-            .puzzle_type
-            .twists
-            .components
-            .get::<NamedTwistsList>()
-            .map_err(|_| TwistError::Internal)?
-            .names
-            .id_from_name(&twist.transform.family)
-            .ok_or(TwistError::Unknown)?;
-
-        let axis = twists.twist_axes[twist_id];
-        let twist_transform = &twists.twist_transforms[twist_id].powi(twist.multiplier.into());
-        let layers_info = self.puzzle_type.axis_layers[axis];
-        let grip = self.compute_grip(axis, &twist.layers.to_layer_mask(layers_info));
-
-        // Check for split pieces, which prevent the turn.
-        let split_pieces = grip
+        let layer_mask = twist.layers.to_layer_mask(self.ty.axis_layers[axis]);
+        let pieces_affected = self.compute_grip(axis, &layer_mask);
+        let blocking_pieces = pieces_affected
             .iter_filter(|_piece, &which_side| which_side == WhichSide::Split)
             .collect_vec();
-        if !split_pieces.is_empty() {
-            return Err(TwistError::Blocked(split_pieces));
+        if !blocking_pieces.is_empty() {
+            return Err(TwistError::Blocked(blocking_pieces));
         }
-        // Check for empty grip (no-op).
-        if grip
-            .iter()
-            .all(|(_piece, &which_side)| which_side == WhichSide::Outside)
+
+        let mut ret = self.clone();
+
+        let (_, axis_orbit) = self.twists.axis_undeorbiters[axis];
+        if let Some(axis_jumble_states) = &mut ret.axis_jumble_states
+            && let Some(angle_delta) = resolved.jumble_angle
+            && let Some(jumble_data) = &self.twists.axis_orbits[axis_orbit].jumble_data
         {
-            return Err(TwistError::Internal);
+            for layer in &layer_mask {
+                let old_stop = axis_jumble_states[axis][layer];
+                let old_angle = jumble_data.stops[old_stop].angle;
+                let new_angle = old_angle + angle_delta;
+                let new_stop = jumble_data
+                    .factor_exact(new_angle)
+                    .ok_or(TwistError::MissesJumbleStop(layer))?;
+                // TODO: check per-layer validity
+
+                // if !jumble_data.stops[new_stop].layer_mask.contains(layer) {
+                //     return Err(TwistError::MissesJumbleStop(layer));
+                // }
+                axis_jumble_states[axis][layer] = new_stop;
+            }
         }
 
-        let mut cached_transforms = self.cached_transforms.lock();
-        let mut cached_transform_by_motor = self.cached_transform_by_motor.lock();
-
-        let piece_transforms = self.piece_transforms.map_ref(|piece, &piece_transform| {
-            if grip[piece] == WhichSide::Inside {
-                let current_motor = &cached_transforms[piece_transform].motor;
-                let new_motor = twist_transform * current_motor;
-                *cached_transform_by_motor
-                    .entry(new_motor.clone())
-                    .or_insert_with(|| {
-                        cached_transforms
-                            .push(CachedTransformData::new(new_motor, self.puzzle_type.axes()))
-                            .expect("out of memory")
-                    })
-            } else {
-                piece_transform
+        for (piece, which_side) in pieces_affected {
+            if which_side == WhichSide::Inside {
+                ret.piece_attitudes[piece] =
+                    attitude_delta.compose(&ret.piece_attitudes[piece], &self.twists.group);
             }
-        });
-
-        Ok(Self {
-            puzzle_type: Arc::clone(&self.puzzle_type),
-            geom: Arc::clone(&self.geom),
-            piece_transforms,
-            cached_transforms: Arc::clone(&self.cached_transforms),
-            cached_transform_by_motor: Arc::clone(&self.cached_transform_by_motor),
-        })
+        }
+        Ok(ret)
     }
 
     fn do_twist_dyn(&self, twist: &Move) -> Result<BoxDynPuzzleState, TwistError> {
@@ -147,132 +92,30 @@ impl PuzzleState for NdEuclidPuzzleState {
     }
 
     fn is_solved(&self) -> bool {
-        let piece_transforms = self.piece_transforms();
-
-        // Each color may appear on at most one set of parallel planes. Track
-        // that normal vector.
-        let mut color_normals: PerColor<Option<Vector>> =
-            PerColor::new_with_len(self.ty().colors.len());
-
-        self.ty().stickers.iter().all(|(sticker, sticker_info)| {
-            let sticker_transform = &piece_transforms[sticker_info.piece];
-            let normal_vector =
-                sticker_transform.transform(self.geom.sticker_plane(sticker).normal());
-            match color_normals.get_mut(sticker_info.color) {
-                Ok(Some(color_vector)) => APPROX.eq(&*color_vector, &normal_vector),
-                Ok(opt_color_plane @ None) => {
-                    *opt_color_plane = Some(normal_vector);
-                    true
-                }
-                Err(_) => {
-                    log::error!("Unknown color encountered during solved state detection");
-                    false
-                }
-            }
-        })
+        true // TODO
     }
 
     fn compute_grip(&self, axis: Axis, layers: &LayerMask) -> PerPiece<WhichSide> {
-        let Ok(axis_layers) = self.geom.axis_layer_depths.get(axis) else {
-            log::error!("Bad axis ID");
-            return self.puzzle_type.pieces.map_ref(|_, _| WhichSide::Split);
-        };
-
-        let grip_layers = layers
-            .iter()
-            .filter_map(|layer| Some((layer, axis_layers.0.get(layer).ok()?)))
-            .collect_vec();
-
-        let mut segments: Vec<(Float, Float)> = vec![];
-        for (_layer, layer_info) in grip_layers {
-            if let Some((_prev_top, prev_bottom)) = segments.last_mut()
-                && APPROX.eq(layer_info.top, *prev_bottom)
-            {
-                *prev_bottom = layer_info.bottom;
-                continue;
-            }
-            segments.push((layer_info.top, layer_info.bottom));
-        }
-
-        self.puzzle_type.pieces.map_ref(|piece, _piece_info| {
-            let (piece_bottom, piece_top) = match self.piece_min_max_on_axis(piece, axis) {
-                Ok((min, max)) => (min, max),
-                Err(e) => {
-                    log::error!("Error computing layer of piece: {e}");
-                    return WhichSide::Split;
-                }
-            };
-            for &(segment_top, segment_bottom) in &segments {
-                if APPROX.lt_eq(segment_bottom, piece_bottom)
-                    && APPROX.lt_eq(piece_top, segment_top)
-                {
-                    // piece is completely inside the layer segment
-                    return WhichSide::Inside;
-                } else if APPROX.lt_eq(segment_top, piece_bottom)
-                    || APPROX.lt_eq(piece_top, segment_bottom)
-                {
-                    // piece is completely outside the layer segment
-                    continue;
-                } else {
-                    // piece is partly inside and partly outside the layer segment
-                    return WhichSide::Split;
-                }
-            }
-            // if not inside any segment, it's outside
-            WhichSide::Outside
+        self.piece_attitudes.map_ref(|piece, _| {
+            self.piece_layer_range_on_axis(piece, axis)
+                .which_side(layers)
         })
     }
 
     fn min_layer_mask(&self, axis: Axis, piece: Piece) -> Option<LayerMask> {
-        let (piece_bottom, piece_top) = self.piece_min_max_on_axis(piece, axis).ok()?;
-        let axis_layers = self.geom.axis_layer_depths.get(axis).ok()?;
-        axis_layers.contiguous_range(piece_bottom, piece_top)
+        let intersecting_layers = self.piece_layer_range_on_axis(piece, axis);
+        (!intersecting_layers.outside_any_layer).then_some(intersecting_layers.layers)
     }
 
     fn min_drag_layer_mask(&self, axis: Axis, piece: Piece) -> Option<LayerMask> {
-        let ty = self.ty();
-        let axis_layers = self.geom.axis_layer_depths.get(axis).ok()?;
-
-        let mut floats = axis_layers
-            .0
-            .iter_values()
-            .flat_map(|layer_info| [layer_info.top, layer_info.bottom])
-            .collect_vec();
-        floats.insert(0, Float::INFINITY);
-        floats.push(-Float::INFINITY);
-        let mut i = 0;
-        while i < floats.len() - 1 {
-            if APPROX.eq(floats[i], floats[i + 1]) {
-                floats.remove(i);
-            }
-            i += 1;
-        }
-
-        let mut min_of_all_pieces = Float::INFINITY;
-        let mut max_of_all_pieces = -Float::INFINITY;
-
-        for p in ty.pieces.iter_keys() {
-            let (min, max) = self.piece_min_max_on_axis(p, axis).ok()?;
-            min_of_all_pieces = Float::min(min_of_all_pieces, min);
-            max_of_all_pieces = Float::max(max_of_all_pieces, max);
-            floats.retain(|&f| APPROX.lt_eq(f, min) || APPROX.lt_eq(max, f));
-        }
-
-        let (min, max) = self.piece_min_max_on_axis(piece, axis).ok()?;
-        let lo = *floats.iter().find(|&&f| APPROX.lt_eq(f, min))?;
-        let hi = *floats.iter().rfind(|&&f| APPROX.lt_eq(max, f))?;
-
-        // This includes all pieces
-        if APPROX.lt_eq(lo, min_of_all_pieces) && APPROX.lt_eq(max_of_all_pieces, hi) {
-            return None;
-        }
-
-        axis_layers.contiguous_range(lo, hi)
+        self.min_layer_mask(axis, piece) // no blocked layers
     }
 
     fn render_data(&self) -> BoxDynPuzzleStateRenderData {
         NdEuclidPuzzleStateRenderData {
-            piece_transforms: self.piece_transforms(),
+            piece_transforms: self
+                .piece_attitudes
+                .map_ref(|_, e| e.motor(&self.twists.group)),
         }
         .into()
     }
@@ -300,37 +143,15 @@ impl PuzzleState for NdEuclidPuzzleState {
     }
 }
 
-impl NdEuclidPuzzleState {
-    /// Constructs a new solved puzzle state.
-    pub fn new(puzzle_type: Arc<Puzzle>, geom: Arc<NdEuclidPuzzleGeometry>) -> Self {
-        let ident = pga::Motor::ident(geom.ndim());
-        let piece_transforms = puzzle_type.pieces.map_ref(|_, _| CachedTransform(0));
-
-        let cached_transforms = Arc::new(Mutex::new(PerCachedTransform::from_iter([
-            CachedTransformData::new(ident.clone(), puzzle_type.axes()),
-        ])));
-
-        let mut by_motor = ApproxHashMap::new(APPROX);
-        by_motor.insert(ident, CachedTransform(0));
-        let cached_transform_by_motor = Arc::new(Mutex::new(by_motor));
-
-        NdEuclidPuzzleState {
-            puzzle_type,
-            geom,
-            piece_transforms,
-            cached_transforms,
-            cached_transform_by_motor,
-        }
-    }
+impl ProductPuzzleState {
     /// Returns the attitude of each piece.
     fn piece_transforms(&self) -> PerPiece<pga::Motor> {
-        let cached = self.cached_transforms.lock();
-        self.piece_transforms
-            .map_ref(|_, &i| cached[i].motor.clone())
+        self.piece_attitudes
+            .map_ref(|_, e| e.motor(&self.twists.group))
     }
 
     /// Returns piece transforms for a partial twist.
-    pub fn partial_twist_piece_transforms(
+    fn partial_twist_piece_transforms(
         &self,
         grip: &PieceMask,
         transform: &pga::Motor,
@@ -342,16 +163,37 @@ impl NdEuclidPuzzleState {
         piece_transforms
     }
 
-    /// Returns the minimum and maximum coordinates along an axis that a piece's
-    /// vertices spans.
-    fn piece_min_max_on_axis(&self, piece: Piece, axis: Axis) -> Result<(Float, Float)> {
-        let geom = &self.geom;
+    /// Returns the set of layers on the axis that contain any piece geometry,
+    /// and a boolean indicating whether the piece contains any geometry outside
+    /// the axis layers.
+    fn piece_layer_range_on_axis(&self, piece: Piece, axis: Axis) -> IntersectedLayers {
+        let attitude = &self.piece_attitudes[piece];
+        let inverse_attitude = attitude.motor(&self.twists.group).reverse();
+        let Some(transformed_axis_vector) = inverse_attitude
+            .transform(&self.axis_vectors.vectors_by_id[axis])
+            .normalize()
+        else {
+            return Default::default(); // bad axis vector
+        };
+        let Some((min, max)) = self.piece_points[piece]
+            .iter()
+            .map(|p| transformed_axis_vector.dot(p.as_vector()))
+            .minmax_float()
+            .into_option()
+        else {
+            return Default::default(); // no geometry
+        };
 
-        let mut cached_transforms = self.cached_transforms.lock();
-        let transformed_axis_vector = cached_transforms[self.piece_transforms[piece]]
-            .reverse_transform_axis_vector(axis, &geom.axis_vectors.vectors_by_id[axis]);
-
-        geom.piece_min_max_on_axis(piece, transformed_axis_vector)
-            .ok_or_eyre("piece has no vertices")
+        self.layer_maps[axis]
+            .intersecting_layers(min..max)
+            .unwrap_or_default()
     }
 }
+
+/// Puzzle render data for an N-dimensional Euclidean puzzle.
+pub struct NdEuclidPuzzleStateRenderData {
+    /// Transform for each piece.
+    pub piece_transforms: PerPiece<pga::Motor>,
+}
+
+impl PuzzleStateRenderData for NdEuclidPuzzleStateRenderData {}

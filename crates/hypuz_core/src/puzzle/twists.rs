@@ -2,6 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use eyre::{Result, bail};
+use hypuz_notation::Move;
 use indexmap::IndexMap;
 use smallvec::SmallVec;
 
@@ -28,7 +29,7 @@ pub struct TwistSystem {
     pub axis_from_family: Box<dyn Send + Sync + Fn(&str) -> Option<Axis>>,
 
     /// Twist directions accessible in all vantage sets.
-    pub directions: IndexMap<String, PerAxis<Option<SmallVec<[Twist; 4]>>>>,
+    pub directions: IndexMap<String, PerAxis<Option<SmallVec<[Move; 4]>>>>,
 
     /// Vantage groups.
     pub vantage_groups: IndexMap<String, BoxDynVantageGroup>,
@@ -149,7 +150,7 @@ impl VantageGroup for () {
         None
     }
 
-    fn resolve_twist(&self, _vantage: Vantage, _twist: BoxDynRelativeTwist) -> Option<Twist> {
+    fn resolve_twist(&self, _vantage: Vantage, _twist: BoxDynRelativeTwist) -> Option<Move> {
         None
     }
 

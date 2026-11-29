@@ -170,7 +170,7 @@ impl RelativeAxisBuilder {
 #[derive(Debug)]
 pub struct RelativeTwistBuilder {
     /// Twist from one vantage.
-    pub absolute_twist: Twist,
+    pub absolute_twist: Move,
     /// Transform representing the vantage from which this relative twist
     /// resolves to `absolute_twist`.
     pub transform: pga::Motor,
@@ -181,7 +181,7 @@ impl RelativeTwistBuilder {
         let elem = try_element_from_motor(group, &self.transform)
             .wrap_err("constructing relative twist")?;
         let initial_relative_twist = NdEuclidRelativeTwist {
-            absolute_twist: self.absolute_twist,
+            absolute_twist: self.absolute_twist.clone(),
             transform: NdEuclidVantageGroupElement::IDENTITY,
         };
         group

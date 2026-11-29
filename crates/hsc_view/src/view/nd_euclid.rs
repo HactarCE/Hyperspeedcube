@@ -5,6 +5,7 @@ use float_ord::FloatOrd;
 use hsc_draw::{GraphicsState, NdEuclidCamera, NdEuclidPuzzleRenderer};
 use hsc_prefs::{AnimationPreferences, InteractionPreferences, Preferences};
 use hypermath::prelude::*;
+use hyperpuzzle::euclid::NdEuclidPuzzleStateRenderData;
 use hyperpuzzle::prelude::*;
 use parking_lot::Mutex;
 

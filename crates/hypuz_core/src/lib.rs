@@ -46,6 +46,7 @@ pub use crate::timestamp::Timestamp;
 /// Prelude of common imports.
 pub mod prelude {
     pub use crate::catalog::*;
+    pub use crate::components::{Component, ComponentList};
     pub use crate::lint::PuzzleLintOutput;
     pub use crate::names::{
         AutoNames, BadName, NameSpec, NameSpecBiMap, NameSpecBiMapBuilder, NameSpecMap,

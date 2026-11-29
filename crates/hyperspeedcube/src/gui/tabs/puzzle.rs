@@ -20,6 +20,7 @@ use hsc_view::{
 use hypermath::prelude::*;
 use hyperpuzzle::Timestamp;
 use hyperpuzzle::catalog::{CatalogError, Request};
+use hyperpuzzle::euclid::NdEuclidPuzzleStateRenderData;
 use hyperpuzzle::prelude::*;
 use itertools::Itertools;
 use parking_lot::Mutex;

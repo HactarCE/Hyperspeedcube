@@ -40,11 +40,6 @@ hypuz_util::typed_index_struct! {
     #[derive(Serialize, Deserialize)]
     pub struct Axis(pub u16);
 
-    /// ID of a **twist**, which is a transform on a grip that can be applied to
-    /// the puzzle on any layer.
-    #[derive(Serialize, Deserialize)]
-    pub struct Twist(pub u32);
-
     /// ID of a **piece type**, a subset of the **pieces** of the puzzle.
     #[derive(Serialize, Deserialize)]
     pub struct PieceType(pub u16);
@@ -81,8 +76,6 @@ pub type PerSurface<T> = TiVec<Surface, T>;
 pub type PerColor<T> = TiVec<Color, T>;
 /// List containing a value per twist axis.
 pub type PerAxis<T> = TiVec<Axis, T>;
-/// List containing a value per twist.
-pub type PerTwist<T> = TiVec<Twist, T>;
 /// List containing a value per layer.
 pub type PerLayer<T> = TiVec<Layer, T>;
 /// List containing a value per piece type.

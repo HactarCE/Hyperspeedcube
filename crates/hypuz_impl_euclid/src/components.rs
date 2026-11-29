@@ -70,63 +70,6 @@ impl NdEuclidAxisVectors {
     }
 }
 
-/// [`Component`] for a [`TwistSystem`] that contains a list of twists, each
-/// with a [`pga::Motor`], an optional gizmo pole distance, and a scramble
-/// multiplier.
-#[derive(Debug)]
-pub struct NdEuclidTwistsList {
-    /// Number of dimensions of the space.
-    pub ndim: u8,
-    /// Axis for each twist.
-    pub twist_axes: PerTwist<Axis>,
-    /// Transformation to apply to pieces for each twist.
-    pub twist_transforms: PerTwist<pga::Motor>,
-    /// Map from transform to twist; inverse of `twist_transforms`.
-    pub twist_from_transform: ApproxHashMap<TwistKey, Twist>,
-    /// Gizmo pole distance for each twist, for 3D and 4D twist gizmos.
-    pub gizmo_pole_distances: Option<PerTwist<Option<f32>>>,
-    /// Multiplier for each twist, if it should appear in scrambles.
-    pub scramble_max_multipliers: PerTwist<Option<Multiplier>>,
-}
-
-impl Component<TwistSystem> for NdEuclidTwistsList {}
-
-impl NdEuclidTwistsList {
-    /// Constructs the component with no twists.
-    pub fn new(ndim: u8) -> Self {
-        Self {
-            ndim,
-            twist_axes: PerTwist::new(),
-            twist_transforms: PerTwist::new(),
-            twist_from_transform: ApproxHashMap::new(APPROX),
-            gizmo_pole_distances: (ndim == 3 || ndim == 4).then(PerTwist::new),
-            scramble_max_multipliers: PerTwist::new(),
-        }
-    }
-
-    /// Returns an iterator over all the named twists.
-    pub fn iter(&self) -> TypedIndexIter<Twist> {
-        self.twist_axes.iter_keys()
-    }
-}
-
-/// [`Component`] for a [`TwistSystem`] that contains a list of twists, each
-/// with a unique name.
-#[derive(Debug, Default)]
-pub struct NamedTwistsList {
-    /// Name for each twist.
-    pub names: Arc<NameSpecBiMap<Twist>>,
-}
-
-impl Component<TwistSystem> for NamedTwistsList {}
-
-impl NamedTwistsList {
-    /// Constructs the component with no twists.
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
 /// [`Component`] for a [`TwistSystem`] where a [`pga::Motor`] can be
 /// computed from each twist.
 pub struct TwistToPgaMotor {

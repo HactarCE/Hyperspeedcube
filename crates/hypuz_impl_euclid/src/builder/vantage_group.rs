@@ -7,7 +7,7 @@ use hypuz_core::{Axis, NameSpecBiMapBuilder, Names, PerVantage};
 use itertools::Itertools;
 use smallvec::SmallVec;
 
-use crate::components::{NdEuclidAxisVectors, NdEuclidTwistsList};
+use crate::components::NdEuclidAxisVectors;
 use crate::{NdEuclidVantageGroup, PerReferenceVector, ReferenceVector};
 
 /// Vantage group during puzzle construction.
@@ -31,7 +31,6 @@ impl VantageGroupBuilder {
         &self,
         axis_names: Arc<Names<Axis>>,
         axis_vectors: Arc<NdEuclidAxisVectors>,
-        twists_list: Arc<NdEuclidTwistsList>,
     ) -> Result<NdEuclidVantageGroup> {
         let reference_vectors_by_vector = ApproxHashMap::<Vector, ReferenceVector>::from_iter(
             APPROX,
@@ -90,7 +89,6 @@ impl VantageGroupBuilder {
             axis_names,
 
             axis_vectors,
-            twists_list,
         })
     }
 }

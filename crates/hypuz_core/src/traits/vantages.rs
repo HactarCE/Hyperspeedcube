@@ -2,8 +2,9 @@ use std::any::Any;
 use std::sync::Arc;
 
 use eyre::OptionExt;
+use hypuz_notation::Move;
 
-use crate::{Axis, Names, Twist, Vantage};
+use crate::{Axis, Names, Vantage};
 
 /// [`VantageGroup`] that uses [`SimpleRelativeAxis`] and
 /// [`SimpleRelativeTwist`]. Except where stated otherwise, they are always
@@ -82,7 +83,7 @@ pub trait SimpleVantageGroup: Any + Send + Sync {
         &self,
         vantage: Vantage,
         twist: SimpleRelativeTwist<Self>,
-    ) -> Option<Twist>;
+    ) -> Option<Move>;
 
     /// Returns the name of a vantage group element, for saving in user
     /// preferences and log files.
@@ -201,7 +202,7 @@ impl<G: SimpleVantageGroup> VantageGroup for G {
         self.resolve_axis_concrete(vantage, *axis.downcast()?)
     }
 
-    fn resolve_twist(&self, vantage: Vantage, twist: BoxDynRelativeTwist) -> Option<Twist> {
+    fn resolve_twist(&self, vantage: Vantage, twist: BoxDynRelativeTwist) -> Option<Move> {
         self.resolve_twist_concrete(vantage, *twist.downcast()?)
     }
 
@@ -282,7 +283,7 @@ pub trait VantageGroup: Any + Send + Sync {
     /// Resolves a relative axis to an absolute one.
     fn resolve_axis(&self, vantage: Vantage, axis: BoxDynRelativeAxis) -> Option<Axis>;
     /// Resolves a relative twist to an absolute one.
-    fn resolve_twist(&self, vantage: Vantage, twist: BoxDynRelativeTwist) -> Option<Twist>;
+    fn resolve_twist(&self, vantage: Vantage, twist: BoxDynRelativeTwist) -> Option<Move>;
 
     /// Returns the name of a vantage group element, for saving in user
     /// preferences and log files.
@@ -361,19 +362,18 @@ where
 #[derive(Debug)]
 pub struct SimpleRelativeTwist<G: SimpleVantageGroup + ?Sized> {
     /// Absolute twist that this relative twist is similar to.
-    pub absolute_twist: Twist,
+    pub absolute_twist: Move,
     /// Vantage group element to apply to `absolute_twist`.
     pub transform: G::Element,
 }
 impl<G: SimpleVantageGroup + ?Sized> Clone for SimpleRelativeTwist<G> {
     fn clone(&self) -> Self {
         Self {
-            absolute_twist: self.absolute_twist,
+            absolute_twist: self.absolute_twist.clone(),
             transform: self.transform.clone(),
         }
     }
 }
-impl<G: SimpleVantageGroup + ?Sized> Copy for SimpleRelativeTwist<G> where G::Element: Copy {}
 impl<G: SimpleVantageGroup + ?Sized> RelativeTwist for SimpleRelativeTwist<G>
 where
     G::Element: Clone,

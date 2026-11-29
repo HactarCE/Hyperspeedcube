@@ -7,8 +7,7 @@ use hypuz_core::prelude::*;
 use itertools::Itertools;
 use smallvec::SmallVec;
 
-use crate::TwistKey;
-use crate::components::{NdEuclidAxisVectors, NdEuclidTwistsList};
+use crate::components::NdEuclidAxisVectors;
 
 hypuz_core::typed_index_struct! {
     /// ID of a reference vector in a vantage group.
@@ -36,7 +35,6 @@ pub struct NdEuclidVantageGroup {
     /// want to hold a reference to the twist system because that would be a
     /// circular reference which is slightly awkward to construct.
     pub(crate) axis_vectors: Arc<NdEuclidAxisVectors>,
-    pub(crate) twists_list: Arc<NdEuclidTwistsList>,
 }
 
 impl NdEuclidVantageGroup {
@@ -124,27 +122,28 @@ impl SimpleVantageGroup for NdEuclidVantageGroup {
         &self,
         vantage: Vantage,
         twist: NdEuclidRelativeTwist,
-    ) -> Option<Twist> {
+    ) -> Option<Move> {
         if self.is_identity(&twist.transform) {
             Some(twist.absolute_twist) // optimization
         } else {
-            let twist_axis = NdEuclidRelativeAxis {
-                absolute_axis: self.twists_list.twist_axes[twist.absolute_twist],
-                transform: twist.transform,
-            };
-            let new_twist_axis = self.resolve_axis_concrete(vantage, twist_axis)?;
+            todo!()
+            // let twist_axis = NdEuclidRelativeAxis {
+            //     absolute_axis: self.twists_list.twist_axes[twist.absolute_twist],
+            //     transform: twist.transform,
+            // };
+            // let new_twist_axis = self.resolve_axis_concrete(vantage, twist_axis)?;
 
-            let twist_transform = self
-                .twists_list
-                .twist_transforms
-                .get(twist.absolute_twist)
-                .ok()?;
-            let new_twist_transform = self.vantage_motor(vantage).transform(twist_transform);
+            // let twist_transform = self
+            //     .twists_list
+            //     .twist_transforms
+            //     .get(twist.absolute_twist)
+            //     .ok()?;
+            // let new_twist_transform = self.vantage_motor(vantage).transform(twist_transform);
 
-            self.twists_list
-                .twist_from_transform
-                .get(TwistKey::new(new_twist_axis, &new_twist_transform)?)
-                .copied()
+            // self.twists_list
+            //     .twist_from_transform
+            //     .get(TwistKey::new(new_twist_axis, &new_twist_transform)?)
+            //     .copied()
         }
     }
 
