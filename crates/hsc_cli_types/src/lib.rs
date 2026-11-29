@@ -1,6 +1,7 @@
 //! Types for interacting with Hyperspeedcube's command-line interface.
 
 pub mod catalog_id;
+pub mod catalog_id_migration_zeta_12;
 pub mod puzzle_info;
 pub mod verification;
 
