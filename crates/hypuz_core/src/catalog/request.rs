@@ -131,30 +131,12 @@ impl<T: CatalogObject> Request<T> {
         match &self.inner {
             RequestInner::Precomputed(result) => result.clone(),
             RequestInner::Requested(generic_request) => {
-                generic_request.data.waiter.clone().wait();
-                // IIFE to mimic try_block
-                (|| {
-                    generic_request
-                        .data
-                        .catalog
-                        .get_subcatalog::<T>()
-                        .ok_or_eyre("missing subcatalog")?
-                        .cache
-                        .lock()
-                        .get(&self.requested_id.to_string())
-                        .ok_or_eyre("missing cache entry")?
-                        .as_done()
-                        .ok_or_eyre("object is not yet built")
-                        .cloned()
-                })()
-                .unwrap_or_else(|e| {
-                    Err(Arc::new(CatalogError {
-                        type_name: T::catalog_type_name(),
-                        id: self.requested_id.clone(),
-                        task_stack: vec![], // error occurred outside the generator
-                        cause: e.into(),
-                    }))
-                })
+                generic_request.data.waiter.wait();
+                generic_request
+                    .data
+                    .catalog
+                    .try_get::<T>(&self.requested_id)
+                    .expect("request should have kept cache entry alive")
             }
         }
     }
