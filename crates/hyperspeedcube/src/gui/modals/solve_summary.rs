@@ -27,7 +27,6 @@ use crate::util::centiseconds_to_string;
 #[derive(Debug, Default, Clone)]
 struct LeaderboardSubmitForm {
     solver_notes: String,
-    computer_assisted: bool,
     will_upload_video: bool,
 }
 
@@ -35,7 +34,6 @@ impl egui::Widget for &mut LeaderboardSubmitForm {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let l = L.solve_summary.leaderboards;
         ui.vertical(|ui| {
-            ui.checkbox(&mut self.computer_assisted, l.computer_assisted_fmc);
             ui.checkbox(&mut self.will_upload_video, l.will_upload_video);
             ui.label(l.notes);
             ui.text_edit_multiline(&mut self.solver_notes);
@@ -124,7 +122,7 @@ impl SolveSummaryModal {
 
         let digest = Arc::from(solve.digest_v3());
 
-        let is_leaderboard_eligible = puzzle.meta.tags.has_present("external/leaderboard");
+        let is_leaderboard_eligible = puzzle.meta.tags.has_present("leaderboard");
 
         // Immediately timestamp if not yet timestamped
         let mut timestamp_signature = RequestState::Ok(None);
@@ -314,7 +312,7 @@ impl SolveSummaryModal {
                         let data_to_submit = AutoVerifySubmission {
                             program_abbr: "HSC2".to_string(),
                             solver_notes: self.leaderboard_submit_form.solver_notes.to_string(),
-                            computer_assisted: self.leaderboard_submit_form.computer_assisted,
+                            computer_assisted: false,
                             will_upload_video: self.leaderboard_submit_form.will_upload_video,
                             log_file_name: self.file_name.clone(),
                             log_file_contents: LogFile {
@@ -507,19 +505,12 @@ impl SolveSummaryModal {
             .with_file_path(fmc_pb.and_then(|pb| pb.abs_path().ok()))
             .compare_to_new_solve(SolveMetricCategory::Saved, this_move_count);
         // IIFE to mimic try_block
-        let mut leaderboard_pb_solve_move_count = if self.leaderboard_submit_form.computer_assisted
-        {
-            SolveMetric::from_fmc_lb_solve((|| self.leaderboard_pbs.as_ok()?.fmcca.as_ref())())
-        } else {
+        let mut leaderboard_pb_solve_move_count =
             SolveMetric::from_fmc_lb_solve((|| self.leaderboard_pbs.as_ok()?.fmc.as_ref())())
-        }
-        .compare_to_new_solve(SolveMetricCategory::LeaderboardPb, this_move_count);
-        let mut wr_solve_move_count = if self.leaderboard_submit_form.computer_assisted {
-            SolveMetric::from_fmc_lb_solve((|| self.leaderboard_wrs.as_ok()?.fmcca.as_ref())())
-        } else {
+                .compare_to_new_solve(SolveMetricCategory::LeaderboardPb, this_move_count);
+        let mut wr_solve_move_count =
             SolveMetric::from_fmc_lb_solve((|| self.leaderboard_wrs.as_ok()?.fmc.as_ref())())
-        }
-        .compare_to_new_solve(SolveMetricCategory::WorldRecord, this_move_count);
+                .compare_to_new_solve(SolveMetricCategory::WorldRecord, this_move_count);
 
         let move_count_header_text =
             egui::RichText::new(L.solve_summary.table.move_count).size(16.0);

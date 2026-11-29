@@ -347,6 +347,8 @@ pub struct AutoVerifySubmission {
     /// Solver notes (optional).
     pub solver_notes: String,
     /// Whether the solve is a computer-assisted FMC solve.
+    ///
+    /// **Note: This field is deprecated and should always be `false`.**
     pub computer_assisted: bool,
     /// Whether the solver intends to upload a video and add it to the
     /// submission.

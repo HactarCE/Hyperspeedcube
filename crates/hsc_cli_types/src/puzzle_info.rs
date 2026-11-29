@@ -11,7 +11,7 @@ use crate::catalog_id::CatalogId;
 /// This is a particularly useful abstraction for displaying the puzzle list.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PuzzleListEntry {
-    /// Internal ID.
+    /// Internal ID, including major version.
     pub id: CatalogId,
     /// Semantic version: `[major, minor, patch]`.
     pub version: Option<[u32; 3]>,
