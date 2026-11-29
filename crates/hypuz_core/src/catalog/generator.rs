@@ -15,24 +15,9 @@ const CANCEL_CHECK_INTERVAL: Duration = Duration::from_millis(50);
 ///
 /// This type is reference-counted and thus cheap to clone.
 #[derive(Clone)]
-pub struct BuildCtx(pub(super) Arc<BuildCtxInner>);
-
-pub(super) struct BuildCtxInner {
-    /// Catalog.
-    pub(super) catalog: Catalog,
-    /// Type of object being built.
-    pub(super) type_name: &'static str,
-    /// ID of the object being built.
-    pub(super) id: CatalogId,
-
-    /// Mutable request state.
-    ///
-    /// We reference [`GenericRequestState`] instead of [`GenericRequestData`]
-    /// to avoid keeping the request alive if all `Request`s are dropped.
-    pub(super) request_state: Arc<Mutex<GenericRequestState>>,
-    /// Cancel flag, which indicates whether all requests to build the object
-    /// have been dropped.
-    pub(super) cancel_flag: CancelFlag,
+pub struct BuildCtx {
+    /// Request that this build fulfills.
+    pub(super) request: Arc<GenericRequestData>,
     /// Number of nested builds that led to this one.
     ///
     /// If a subrequest would exceed [`crate::MAX_BUILD_DEPTH`], then an error
@@ -46,16 +31,20 @@ impl BuildCtx {
     /// It is ok to return an object with a different ID only if the object has
     /// been built using the new ID.
     pub fn id(&self) -> &CatalogId {
-        &self.0.id
+        &self.request.id
+    }
+
+    fn catalog(&self) -> &Catalog {
+        &self.request.catalog
     }
 
     pub fn logger(&self) -> &Logger {
-        &self.0.catalog.logger
+        &self.catalog().logger
     }
 
     /// Returns whether all requests to build the object have been dropped.
     pub fn is_canceled(&self) -> bool {
-        self.0.cancel_flag.is_canceled()
+        self.request.cancel_flag.is_canceled()
     }
 
     /// Returns an error if all requests to build the object have been dropped.
@@ -68,7 +57,7 @@ impl BuildCtx {
     }
 
     pub fn warn_fn(&self) -> impl Fn(eyre::Report) {
-        let l = self.0.catalog.logger.clone();
+        let l = self.logger().clone();
         move |e| {
             l.log(LogLine {
                 level: Level::Warn,
@@ -87,8 +76,8 @@ impl BuildCtx {
     /// Prefer a lowercased verb phrase as the description; e.g., `attaching
     /// knobs` rather than `Attaching knobs`.
     pub fn push_task(&self, description: impl ToString) {
-        self.0
-            .request_state
+        self.request
+            .state
             .lock()
             .task_stack
             .push(description.to_string());
@@ -99,7 +88,7 @@ impl BuildCtx {
     /// [`BuildCtx::push_task()`]; however, [`BuildCtx::pop_task()`] should
     /// _not_ be called in the event that an error occurs during a task.
     pub fn pop_task(&self) {
-        self.0.request_state.lock().task_stack.pop();
+        self.request.state.lock().task_stack.pop();
     }
 
     /// Installs the subrequest in this build's state.
@@ -109,13 +98,13 @@ impl BuildCtx {
     ///
     /// Returns an error if there was already a subrequest in progress.
     fn install_subrequest(&self, request: &GenericRequest) -> Result<InstalledSubrequest> {
-        let mut state_guard = self.0.request_state.lock();
+        let mut state_guard = self.request.state.lock();
         if state_guard.subrequest.is_some() {
             bail!("parallel subrequests are not allowed");
         }
         state_guard.subrequest = Some(request.clone());
         drop(state_guard);
-        Ok(InstalledSubrequest(Arc::clone(&self.0.request_state)))
+        Ok(InstalledSubrequest(Arc::clone(&self.request)))
     }
 
     /// Builds a catalog object by ID.
@@ -125,14 +114,14 @@ impl BuildCtx {
     pub fn build_blocking<T: CatalogObject>(&self, id: &CatalogId) -> Result<Arc<T>> {
         self.cancel_if_unrequested()?;
 
-        let (new_request, call_if_new) = self.0.catalog.new_request(id, self.0.depth);
+        let (new_request, call_if_new) = self.catalog().new_request(id, self.depth);
 
         match new_request.inner {
             RequestInner::Precomputed(result) => Ok(result.clone()?),
             RequestInner::Requested(generic_request) => {
                 let waiter = generic_request.data.waiter.clone();
 
-                // Move the subrequest into `self.0.request_state` so that it is
+                // Move the subrequest into `self.request.state` so that it is
                 // dropped if the original request is dropped.
                 let installed_subrequest = match self.install_subrequest(&generic_request) {
                     Ok(installed) => installed,
@@ -149,7 +138,7 @@ impl BuildCtx {
 
                 // Check for cycles after installing the subrequest, but with
                 // the mutex unlocked.
-                generic_request.check_for_subrequest_cycle(&self.0.request_state)?;
+                generic_request.check_for_subrequest_cycle_formation(&self.request)?;
 
                 drop(generic_request); // do not prevent cancellation of subrequest
 
@@ -170,7 +159,7 @@ impl BuildCtx {
                 // should be impossible because we have already caught
                 // cancellation.
                 let result = self
-                    .0
+                    .request
                     .catalog
                     .try_get::<T>(id)
                     .ok_or_eyre("object is not yet built")?;
@@ -209,15 +198,15 @@ impl BuildCtx {
     /// Constructs a [`CatalogError`] at the current task.
     pub(super) fn error(&self, cause: impl Into<CatalogErrorCause>) -> CatalogError {
         CatalogError {
-            type_name: self.0.type_name,
-            id: self.0.id.clone(),
-            task_stack: self.0.request_state.lock().task_stack.clone(),
+            type_name: self.request.type_name,
+            id: self.request.id.clone(),
+            task_stack: self.request.state.lock().task_stack.clone(),
             cause: cause.into(),
         }
     }
 
     pub(super) fn store_result<T: CatalogObject>(self, result: CatalogResult<T>) {
-        let catalog = &self.0.catalog;
+        let catalog = self.catalog();
         let subcatalog = catalog.get_subcatalog::<T>().expect("missing subcatalog");
         let mut cache = subcatalog.cache.lock();
 
@@ -252,7 +241,7 @@ impl BuildCtx {
             }
         }
 
-        cache.insert(self.0.id.to_string(), CacheEntry::Done(result));
+        cache.insert(self.id().to_string(), CacheEntry::Done(result));
     }
 }
 
@@ -437,11 +426,11 @@ pub struct GeneratorParamValidation {
 ///
 /// This makes it impossible for an early return to leave a subrequest
 /// installed.
-struct InstalledSubrequest(Arc<Mutex<GenericRequestState>>);
+struct InstalledSubrequest(Arc<GenericRequestData>);
 
 impl Drop for InstalledSubrequest {
     fn drop(&mut self) {
-        let subrequest = self.0.lock().subrequest.take();
+        let subrequest = self.0.state.lock().subrequest.take();
         // Drop it only after releasing the lock, because dropping it may
         // recursively lock more request state.
         drop(subrequest);

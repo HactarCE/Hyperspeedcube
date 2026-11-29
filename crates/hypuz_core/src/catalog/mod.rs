@@ -143,10 +143,8 @@ impl Catalog {
         id: &CatalogId,
         depth: usize,
     ) -> (Request<T>, Option<Box<dyn Send + FnOnce()>>) {
-        let type_name = T::catalog_type_name();
-
         let Some(subcatalog) = self.get_subcatalog::<T>() else {
-            let e = eyre!("{type_name} catalog is empty");
+            let e = eyre!("{} catalog is empty", T::catalog_type_name());
             return (Request::new_error(id, e), None);
         };
 
@@ -168,14 +166,10 @@ impl Catalog {
             let RequestInner::Requested(generic_request) = &request.inner else {
                 panic!("invalid request contents for new cache entry");
             };
-            let build_ctx = BuildCtx(Arc::new(BuildCtxInner {
-                catalog: self.clone(),
-                type_name,
-                id: id.clone(),
-                request_state: Arc::clone(&generic_request.data.state),
-                cancel_flag: generic_request.data.cancel_flag.clone(),
+            let build_ctx = BuildCtx {
+                request: Arc::clone(&generic_request.data),
                 depth: depth + 1,
-            }));
+            };
 
             let make_result = move |build_ctx: &BuildCtx| {
                 // Generate
@@ -200,7 +194,7 @@ impl Catalog {
 
                 // Run hooks
                 if let Ok(obj) = &mut result
-                    && let Some(subcat) = build_ctx.0.catalog.get_subcatalog()
+                    && let Some(subcat) = build_ctx.request.catalog.get_subcatalog()
                 {
                     build_ctx.push_task("executing matching hooks".to_string());
                     for hook in &subcat.hooks {

@@ -286,34 +286,31 @@ impl GenericRequest {
     /// Returns an error if the chain of subrequests starting at this request
     /// contains a cycle.
     ///
-    /// `state` is the state of the request that is about to wait for this one.
-    /// A cycle that reaches it is the deadlock this check exists to prevent.
-    /// Any other cycle is also an error, because it can never make progress.
-    pub(super) fn check_for_subrequest_cycle(
+    /// `request` is the request that is about to wait for this one. Any other
+    /// cycle is also an error, because it can never make progress.
+    pub(super) fn check_for_subrequest_cycle_formation(
         &self,
-        state: &Arc<Mutex<GenericRequestState>>,
+        new_parent: &Arc<GenericRequestData>,
     ) -> Result {
         let mut chain = vec![];
-        let mut visited = vec![];
-        let mut next = Some(self.clone());
-        while let Some(request) = next {
-            let state_ptr = Arc::as_ptr(&request.data.state);
-            let is_cycle = Arc::ptr_eq(&request.data.state, state) || visited.contains(&state_ptr);
-            next = request.data.state.lock().subrequest.clone();
-            visited.push(state_ptr);
-            chain.push(request);
-            if is_cycle {
-                // Append the first request again to show where the cycle closes.
-                chain.extend(chain.first().cloned());
-                bail!("subrequest cycle: {}", format_id_chain(&chain));
+        let mut visited = HashSet::new();
+        visited.insert(Arc::as_ptr(new_parent));
+        let mut current = Some(self.clone());
+        while let Some(subrequest) = current {
+            chain.push(Arc::clone(&subrequest.data));
+            if !visited.insert(Arc::as_ptr(&subrequest.data)) {
+                if Arc::ptr_eq(&subrequest.data, new_parent) {
+                    chain.extend(chain.first().cloned());
+                }
+                bail!(
+                    "subrequest cycle: {}",
+                    chain.iter().map(|req| &req.id).join(" -> "),
+                );
             }
+            current = subrequest.data.state.lock().subrequest.clone();
         }
         Ok(())
     }
-}
-
-fn format_id_chain(chain: &[GenericRequest]) -> String {
-    chain.iter().map(|req| &req.data.id).join(" -> ")
 }
 
 /// Data for a request, which is always contained in an [`Arc`].
@@ -326,19 +323,21 @@ fn format_id_chain(chain: &[GenericRequest]) -> String {
 pub(super) struct GenericRequestData {
     /// Catalog that this request belongs to.
     pub(super) catalog: Catalog,
+    /// Type of object being built.
+    pub(super) type_name: &'static str,
     /// ID that the request was made with.
     ///
     /// This may differ from the ID of the resulting object, in the case of an
     /// ID redirect.
     pub(super) id: CatalogId,
     /// Mutable state for the request.
-    pub(super) state: Arc<Mutex<GenericRequestState>>,
+    pub(super) state: Mutex<GenericRequestState>,
     /// Waiter, which can be used to block a thread until the request completes.
     pub(super) waiter: Waiter,
-    /// Cancel flag for the request.
+    /// Whether this request has been canceled.
     ///
-    /// Semantically this could be in `state`, but it's probably slightly faster
-    /// to check it without having to lock a mutex.
+    /// This is kept outside of `state`, so that it can be checked without
+    /// locking a mutex.
     pub(super) cancel_flag: CancelFlag,
 
     /// Number of [`GenericRequest`] handles to this request.
@@ -352,6 +351,7 @@ pub(super) struct GenericRequestData {
 impl fmt::Debug for GenericRequestData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GenericRequestData")
+            .field("type_name", &self.type_name)
             .field("id", &self.id)
             .field("state", &self.state)
             .field("waiter", &self.waiter)
@@ -369,8 +369,9 @@ impl GenericRequestData {
     ) -> Arc<Self> {
         Arc::new(Self {
             catalog,
+            type_name: T::catalog_type_name(),
             id,
-            state: Arc::new(Mutex::new(GenericRequestState::default())),
+            state: Mutex::new(GenericRequestState::default()),
             waiter,
             cancel_flag: CancelFlag::new(),
             handle_count: AtomicUsize::new(0),
@@ -388,21 +389,21 @@ impl GenericRequestData {
     /// repeated request anyway so that a cycle that formed concurrently cannot
     /// hang the caller (which polls this from the UI thread). No state lock is
     /// held while walking.
-    fn flat_task_stack(&self) -> Vec<String> {
+    fn flat_task_stack(self: &Arc<Self>) -> Vec<String> {
         let mut flat_task_stack = Vec::new();
         let mut seen = HashSet::new();
-        let mut next = Some(Arc::clone(&self.state));
-        while let Some(state) = next {
-            if !seen.insert(Arc::as_ptr(&state)) {
+        let mut next = Some(Arc::clone(self));
+        while let Some(data) = next {
+            if !seen.insert(Arc::as_ptr(&data)) {
                 break;
             }
 
-            let state_guard = state.lock();
+            let state_guard = data.state.lock();
             flat_task_stack.extend(state_guard.task_stack.clone());
             next = state_guard
                 .subrequest
                 .as_ref()
-                .map(|subrequest| Arc::clone(&subrequest.data.state));
+                .map(|subrequest| Arc::clone(&subrequest.data));
             drop(state_guard);
         }
         flat_task_stack

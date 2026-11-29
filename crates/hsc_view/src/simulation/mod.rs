@@ -1047,7 +1047,7 @@ impl PuzzleSimulation {
         puzzle: &Arc<Puzzle>,
         solve: &hsc_log::Solve,
     ) -> Result<Self, PuzzleSimLoadError> {
-        Self::deserialize_cancelable(puzzle, solve, CancelFlag::new())
+        Self::deserialize_cancelable(puzzle, solve, &CancelFlag::new())
     }
     /// Loads a log file from a string.
     ///
@@ -1055,7 +1055,7 @@ impl PuzzleSimulation {
     pub fn deserialize_cancelable(
         puzzle: &Arc<Puzzle>,
         solve: &hsc_log::Solve,
-        cancel_flag: CancelFlag,
+        cancel_flag: &CancelFlag,
     ) -> Result<Self, PuzzleSimLoadError> {
         let hsc_log::Solve {
             replay,

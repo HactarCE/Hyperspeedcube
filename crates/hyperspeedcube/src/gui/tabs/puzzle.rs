@@ -686,7 +686,7 @@ struct PuzzleWidgetLoading {
     /// This might not correspond to an actual file on disk (e.g., "clipboard").
     filename: Option<String>,
     /// Cancellation token for the thread.
-    cancel_flag: CancelFlag,
+    cancel_flag: Arc<CancelFlag>,
     /// Handle to the thread responsible for constructing the puzzle simulation.
     thread_handle: JoinHandle<Result<PuzzleSimulation, PuzzleWidgetLoadingError>>,
 }
@@ -697,7 +697,7 @@ impl PuzzleWidgetLoading {
         Ok(Self {
             puzzle_request: puzzle_request.clone(),
             filename: None,
-            cancel_flag: CancelFlag::new(), // ignored
+            cancel_flag: Arc::new(CancelFlag::new()), // ignored
             thread_handle: std::thread::spawn(|| {
                 Ok(PuzzleSimulation::new(
                     &puzzle_request
@@ -709,11 +709,11 @@ impl PuzzleWidgetLoading {
     }
     pub fn from_solve(solve: Arc<Solve>, filename: &str) -> Result<Self> {
         let puzzle_request = hyperpuzzle::catalog().build(&solve.puzzle.id.parse()?);
-        let cancel_flag = CancelFlag::new();
+        let cancel_flag = Arc::new(CancelFlag::new());
         Ok(Self {
             puzzle_request: puzzle_request.clone(),
             filename: Some(filename.to_string()),
-            cancel_flag: cancel_flag.clone(),
+            cancel_flag: Arc::clone(&cancel_flag),
             thread_handle: std::thread::spawn(move || {
                 let puzzle = puzzle_request
                     .get_blocking_weak()
@@ -721,7 +721,7 @@ impl PuzzleWidgetLoading {
                 Ok(PuzzleSimulation::deserialize_cancelable(
                     &puzzle,
                     &solve,
-                    cancel_flag,
+                    &cancel_flag,
                 )?)
             }),
         })
