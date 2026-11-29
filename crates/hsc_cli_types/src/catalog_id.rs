@@ -139,6 +139,12 @@ impl FromStr for VersionedCatalogWord {
     }
 }
 
+impl VersionedCatalogWord {
+    fn matches(&self, other: &VersionedCatalogWord) -> bool {
+        self.word == other.word && self.version.is_none_or(|v| Some(v) == other.version)
+    }
+}
+
 /// ID string for an object in a catalog.
 ///
 /// ## Examples
@@ -271,7 +277,7 @@ impl CatalogId {
 
     #[must_use]
     fn match_wildcards_into(&self, other: &Self, output_buffer: &mut Vec<CatalogIdValue>) -> bool {
-        self.base == other.base
+        self.base.matches(&other.base)
             && self.args().len() == other.args().len()
             && std::iter::zip(self.args(), other.args())
                 .all(|(pattern, value)| pattern.match_wildcards_into(value, output_buffer))
