@@ -193,7 +193,7 @@ impl Catalog {
 
                 // Run hooks
                 if let Ok(obj) = &mut result
-                    && let Some(subcat) = build_ctx.request.catalog.get_subcatalog()
+                    && let Some(subcat) = build_ctx.request.catalog.get_subcatalog::<T>()
                 {
                     build_ctx.push_task("executing matching hooks".to_string());
                     for hook in &subcat.hooks {
@@ -267,7 +267,7 @@ impl CatalogData {
         &self,
         id: &VersionedCatalogWord,
     ) -> Option<&Arc<Generator<T>>> {
-        self.get_subcatalog()?.generators.get(id)
+        self.get_subcatalog::<T>()?.generators.get(id)
     }
 
     /// Returns a generator by its ID, if it exists.

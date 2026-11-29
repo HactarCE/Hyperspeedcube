@@ -70,7 +70,7 @@ impl std::error::Error for CatalogErrorCause {
 
 impl From<eyre::Report> for CatalogErrorCause {
     fn from(value: eyre::Report) -> Self {
-        match value.downcast() {
+        match value.downcast::<Arc<CatalogError>>() {
             Ok(subrequest_error) => Self::Subrequest(subrequest_error),
             Err(eyre_report) => Self::RootCause(eyre_report),
         }
