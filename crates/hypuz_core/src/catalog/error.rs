@@ -40,6 +40,18 @@ impl std::error::Error for CatalogError {
     }
 }
 
+impl CatalogError {
+    pub(crate) fn to_log_line(&self) -> crate::LogLine {
+        let Self { type_name, id, .. } = self;
+        crate::LogLine {
+            level: log::Level::Error,
+            filename: None,
+            msg: format!("error building {type_name} `{id}`"),
+            full: Some(self.to_string()),
+        }
+    }
+}
+
 /// Error encountered when building a catalog object, without information about
 /// the object being built and the task during which the error occurred.
 #[derive(Debug)]

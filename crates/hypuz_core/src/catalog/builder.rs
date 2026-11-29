@@ -144,7 +144,7 @@ impl CatalogBuilder {
         for id in &*self.puzzle_list.lock() {
             match ret.build_blocking::<PuzzleListEntry>(id) {
                 Ok(puzzle_list_entry) => puzzle_list.push(puzzle_list_entry),
-                Err(e) => ret.logger.error(e),
+                Err(e) => ret.logger.log(e.to_log_line()),
             }
         }
         puzzle_list.sort(); // sort by ID
