@@ -57,6 +57,7 @@ pub fn build_quick_settings_ui(ui: &mut egui::Ui, app: &mut App) {
                                 changed: &mut changed,
                             };
                             crate::gui::components::prefs::build_view_geometry_section(
+                                dim,
                                 &mut prefs_ui,
                             );
                         }

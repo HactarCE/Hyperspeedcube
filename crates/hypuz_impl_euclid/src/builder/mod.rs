@@ -494,10 +494,9 @@ impl PuzzleProduct {
         Ok(Arc::new_cyclic(move |this| Puzzle {
             this: Weak::clone(this),
             meta,
-            view_prefs_set: Some(PuzzleViewPreferencesSet::Perspective(match ndim {
-                ..=3 => PerspectiveDim::Dim3D,
-                4.. => PerspectiveDim::Dim4D,
-            })),
+            view_prefs_set: Some(PuzzleViewPreferencesSet::Perspective(
+                PerspectiveDim::from_ndim(ndim),
+            )),
             pieces,
             stickers,
             piece_types,

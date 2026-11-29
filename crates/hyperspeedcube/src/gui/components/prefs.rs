@@ -511,14 +511,18 @@ pub fn build_perspective_dim_view_section(
 ) {
     build_perspective_dim_view_projection_section(dim, prefs_ui);
     build_perspective_dim_view_culling_section(dim, prefs_ui);
-    build_view_geometry_section(prefs_ui);
-    build_view_lighting_section(prefs_ui);
+    build_view_geometry_section(dim, prefs_ui);
+    build_view_lighting_section(dim, prefs_ui);
     build_view_performance_section(prefs_ui);
 }
 pub fn build_perspective_dim_view_projection_section(
     dim: PerspectiveDim,
     prefs_ui: &mut PrefsUi<'_, ViewPreferences>,
 ) {
+    if dim == PerspectiveDim::Dim2D {
+        return;
+    }
+
     let l = &L.prefs.view.projection;
     prefs_ui.collapsing(l.title, |mut prefs_ui| {
         if dim == PerspectiveDim::Dim4D {
@@ -536,6 +540,14 @@ pub fn build_perspective_dim_view_culling_section(
     dim: PerspectiveDim,
     prefs_ui: &mut PrefsUi<'_, ViewPreferences>,
 ) {
+    if dim == PerspectiveDim::Dim2D {
+        prefs_ui.current.show_frontfaces = true;
+        prefs_ui.current.show_backfaces = true;
+        prefs_ui.current.show_behind_4d_camera = false;
+        prefs_ui.current.show_internals = true;
+        return;
+    }
+
     let l = &L.prefs.view.culling;
     prefs_ui.collapsing(l.title, |mut prefs_ui| {
         prefs_ui.checkbox(&l.show_frontfaces, access!(.show_frontfaces));
@@ -552,11 +564,12 @@ pub fn build_perspective_dim_view_culling_section(
         }
     });
 }
-pub fn build_view_geometry_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences>) {
+pub fn build_view_geometry_section(
+    dim: PerspectiveDim,
+    prefs_ui: &mut PrefsUi<'_, ViewPreferences>,
+) {
     let l = &L.prefs.view.geometry;
     prefs_ui.collapsing(l.title, |mut prefs_ui| {
-        let showing_internals = prefs_ui.current.show_internals;
-
         prefs_ui.num(&l.outline_scale, access!(.outline_scale), |dv| {
             dv.fixed_decimals(2).range(0.0..=5.0_f32).speed(0.01)
         });
@@ -564,7 +577,7 @@ pub fn build_view_geometry_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences>) 
             dv.fixed_decimals(2).range(0.1..=5.0_f32).speed(0.01)
         });
         prefs_ui.add_enabled_ui(
-            !showing_internals,
+            dim == PerspectiveDim::Dim2D || !prefs_ui.current.show_internals,
             l.disabled_when_showing_internals,
             |mut prefs_ui| {
                 prefs_ui.num(&l.facet_shrink, access!(.facet_shrink), |dv| {
@@ -573,7 +586,7 @@ pub fn build_view_geometry_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences>) 
             },
         );
         prefs_ui.add_enabled_ui(
-            !showing_internals,
+            dim == PerspectiveDim::Dim2D || !prefs_ui.current.show_internals,
             l.disabled_when_showing_internals,
             |mut prefs_ui| {
                 prefs_ui.num(&l.sticker_shrink, access!(.sticker_shrink), |dv| {
@@ -587,7 +600,14 @@ pub fn build_view_geometry_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences>) 
         });
     });
 }
-pub fn build_view_lighting_section(prefs_ui: &mut PrefsUi<'_, ViewPreferences>) {
+pub fn build_view_lighting_section(
+    dim: PerspectiveDim,
+    prefs_ui: &mut PrefsUi<'_, ViewPreferences>,
+) {
+    if dim == PerspectiveDim::Dim2D {
+        return;
+    }
+
     let l = &L.prefs.view.lighting;
     prefs_ui.collapsing(l.title, |mut prefs_ui| {
         prefs_ui.angle(&l.pitch, access!(.light_pitch), |dv| dv.range(-90.0..=90.0));

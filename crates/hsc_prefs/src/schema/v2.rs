@@ -30,6 +30,7 @@ pub struct Preferences {
     #[serde(alias = "custom_styles")] // v2.0.0-zeta.3 or earlier
     pub filter_styles: PresetsList<PieceStyle>,
 
+    pub view_2d: PresetsList<ViewPreferences>,
     pub view_3d: PresetsList<ViewPreferences>,
     pub view_4d: PresetsList<ViewPreferences>,
 

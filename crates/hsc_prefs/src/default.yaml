@@ -144,6 +144,28 @@ filter_styles:
       outline_opacity: 0.2
       outline_size: 0.0
       outline_lighting: false
+view_2d:
+  last_loaded: Normal
+  presets:
+    Normal:
+      view_scale: 1.0
+      fov_3d: 0.0
+      fov_4d: 30.0
+      show_frontfaces: true
+      show_backfaces: true
+      show_behind_4d_camera: false
+      show_internals: true
+      outline_scale: 1.0
+      gizmo_scale: 1.0
+      facet_shrink: 0.0
+      sticker_shrink: 0.0
+      piece_explode: 0.0
+      light_pitch: 0.0
+      light_yaw: 0.0
+      face_light_intensity: 0.0
+      outline_light_intensity: 0.0
+      downscale_rate: 1
+      downscale_interpolate: true
 view_3d:
   last_loaded: Normal
   presets:

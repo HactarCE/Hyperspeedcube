@@ -9,21 +9,25 @@ pub enum PuzzleViewPreferencesSet {
 }
 
 /// Perspective rendering dimension.
-#[derive(Debug, Display, AsRefStr, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Display, AsRefStr, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PerspectiveDim {
+    /// 2D- rendering.
+    #[strum(serialize = "2D")]
+    Dim2D = 2,
     /// Perspective 3D rendering.
     #[strum(serialize = "3D")]
-    Dim3D,
-    /// Perspective 4D rendering.
+    Dim3D = 3,
+    /// Perspective 4D+ rendering.
     #[strum(serialize = "4D+")]
-    Dim4D,
+    Dim4D = 4,
 }
 impl PerspectiveDim {
     /// Returns the puzzle view preferences set for a perspective-rendered
     /// Euclidean puzzle based on its number of dimensions.
     pub fn from_ndim(ndim: u8) -> Self {
         match ndim {
-            ..=3 => Self::Dim3D,
+            ..=2 => Self::Dim2D,
+            3 => Self::Dim3D,
             4.. => Self::Dim4D,
         }
     }

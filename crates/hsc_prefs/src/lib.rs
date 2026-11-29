@@ -82,6 +82,7 @@ pub struct Preferences {
     pub styles: StylePreferences,
     pub filter_styles: PresetsList<PieceStyle>,
 
+    pub view_2d: PresetsList<ViewPreferences>,
     pub view_3d: PresetsList<ViewPreferences>,
     pub view_4d: PresetsList<ViewPreferences>,
 
@@ -116,6 +117,7 @@ impl schema::PrefsConvert for Preferences {
             interaction,
             styles,
             filter_styles,
+            view_2d,
             view_3d,
             view_4d,
             color_palette,
@@ -142,6 +144,7 @@ impl schema::PrefsConvert for Preferences {
             interaction: interaction.clone(),
             styles: styles.clone(),
             filter_styles: filter_styles.to_serde(),
+            view_2d: view_2d.to_serde(),
             view_3d: view_3d.to_serde(),
             view_4d: view_4d.to_serde(),
             color_palette: color_palette.to_serde(),
@@ -162,6 +165,7 @@ impl schema::PrefsConvert for Preferences {
             interaction,
             styles,
             filter_styles,
+            view_2d,
             view_3d,
             view_4d,
             color_palette,
@@ -182,6 +186,7 @@ impl schema::PrefsConvert for Preferences {
         self.interaction.reload_from_serde(ctx, interaction);
         self.filter_styles.reload_from_serde(ctx, filter_styles);
 
+        self.view_2d.reload_from_serde(ctx, view_2d);
         self.view_3d.reload_from_serde(ctx, view_3d);
         self.view_4d.reload_from_serde(ctx, view_4d);
 
@@ -193,6 +198,8 @@ impl schema::PrefsConvert for Preferences {
             .set_builtin_presets_from_default_prefs(ctx, &defaults.animation);
         self.filter_styles
             .set_builtin_presets_from_default_prefs(ctx, &defaults.filter_styles);
+        self.view_2d
+            .set_builtin_presets_from_default_prefs(ctx, &defaults.view_2d);
         self.view_3d
             .set_builtin_presets_from_default_prefs(ctx, &defaults.view_3d);
         self.view_4d
@@ -277,6 +284,7 @@ impl Preferences {
 
     pub fn perspective_view_presets(&self, dim: PerspectiveDim) -> &PresetsList<ViewPreferences> {
         match dim {
+            PerspectiveDim::Dim2D => &self.view_2d,
             PerspectiveDim::Dim3D => &self.view_3d,
             PerspectiveDim::Dim4D => &self.view_4d,
         }
@@ -286,6 +294,7 @@ impl Preferences {
         dim: PerspectiveDim,
     ) -> &mut PresetsList<ViewPreferences> {
         match dim {
+            PerspectiveDim::Dim2D => &mut self.view_2d,
             PerspectiveDim::Dim3D => &mut self.view_3d,
             PerspectiveDim::Dim4D => &mut self.view_4d,
         }
