@@ -127,8 +127,7 @@ impl Catalog {
     /// already an outstanding request (e.g., from [`Catalog::build()`] or from
     /// a subrequest).
     pub fn try_get_request<T: CatalogObject>(&self, id: &CatalogId) -> Option<Request<T>> {
-        self.get_subcatalog::<T>()?
-            .get_cache_entry(self, id.clone())
+        self.get_subcatalog::<T>()?.get_cache_entry(id.clone())
     }
 
     /// Fetches or creates the cache entry for a request.
@@ -166,10 +165,7 @@ impl Catalog {
             subcatalog.request_cache_entry(self, id.clone(), depth);
 
         let call_if_new = this_thread_must_build.then(|| {
-            let RequestInner::Requested {
-                generic_request, ..
-            } = &request.inner
-            else {
+            let RequestInner::Requested(generic_request) = &request.inner else {
                 panic!("invalid request contents for new cache entry");
             };
             let build_ctx = BuildCtx(Arc::new(BuildCtxInner {

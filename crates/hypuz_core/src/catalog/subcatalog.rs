@@ -124,10 +124,7 @@ impl<T: CatalogObject> SubCatalog<T> {
         let mut cache_guard = self.cache.lock();
 
         match cache_guard.entry(id.to_string()) {
-            hash_map::Entry::Occupied(e) => {
-                let inner = e.get().to_request_inner(catalog);
-                (Request::new(id, inner), false)
-            }
+            hash_map::Entry::Occupied(e) => (Request::new(id, e.get().to_request_inner()), false),
             hash_map::Entry::Vacant(e) => {
                 if depth >= crate::MAX_BUILD_DEPTH {
                     let e = eyre!(
@@ -146,22 +143,15 @@ impl<T: CatalogObject> SubCatalog<T> {
                     _notify: notify,
                 });
 
-                let inner = RequestInner::Requested {
-                    catalog: catalog.clone(),
-                    generic_request: GenericRequest::new(request_data),
-                };
+                let inner = RequestInner::Requested(GenericRequest::new(request_data));
                 (Request::new(id, inner), true)
             }
         }
     }
 
     /// Fetches a cache entry for an ID, returning `None` if it is missing.
-    pub(super) fn get_cache_entry(&self, catalog: &Catalog, id: CatalogId) -> Option<Request<T>> {
-        let request_inner = self
-            .cache
-            .lock()
-            .get(&id.to_string())?
-            .to_request_inner(catalog);
+    pub(super) fn get_cache_entry(&self, id: CatalogId) -> Option<Request<T>> {
+        let request_inner = self.cache.lock().get(&id.to_string())?.to_request_inner();
         Some(Request {
             requested_id: id,
             inner: request_inner,

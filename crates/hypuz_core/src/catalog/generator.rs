@@ -129,9 +129,7 @@ impl BuildCtx {
 
         match new_request.inner {
             RequestInner::Precomputed(result) => Ok(result.clone()?),
-            RequestInner::Requested {
-                generic_request, ..
-            } => {
+            RequestInner::Requested(generic_request) => {
                 let waiter = generic_request.data.waiter.clone();
 
                 // Move the subrequest into `self.0.request_state` so that it is

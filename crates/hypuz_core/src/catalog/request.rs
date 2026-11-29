@@ -99,9 +99,7 @@ impl<T: CatalogObject> Request<T> {
     pub fn is_done(&self) -> bool {
         match &self.inner {
             RequestInner::Precomputed(_) => true,
-            RequestInner::Requested {
-                generic_request, ..
-            } => generic_request.data.is_done(),
+            RequestInner::Requested(generic_request) => generic_request.data.is_done(),
         }
     }
 
@@ -113,9 +111,7 @@ impl<T: CatalogObject> Request<T> {
     pub fn get(&self) -> CatalogRequestStatus<T> {
         match &self.inner {
             RequestInner::Precomputed(result) => CatalogRequestStatus::Done(result.clone()),
-            RequestInner::Requested {
-                generic_request, ..
-            } => {
+            RequestInner::Requested(generic_request) => {
                 if generic_request.data.is_done() {
                     CatalogRequestStatus::Done(self.get_blocking())
                 } else {
@@ -134,14 +130,13 @@ impl<T: CatalogObject> Request<T> {
     pub fn get_blocking(&self) -> CatalogResult<T> {
         match &self.inner {
             RequestInner::Precomputed(result) => result.clone(),
-            RequestInner::Requested {
-                catalog,
-                generic_request,
-            } => {
+            RequestInner::Requested(generic_request) => {
                 generic_request.data.waiter.clone().wait();
                 // IIFE to mimic try_block
                 (|| {
-                    catalog
+                    generic_request
+                        .data
+                        .catalog
                         .get_subcatalog::<T>()
                         .ok_or_eyre("missing subcatalog")?
                         .cache
@@ -173,11 +168,9 @@ impl<T: CatalogObject> Request<T> {
     pub fn get_blocking_weak(self) -> Option<CatalogResult<T>> {
         match self.inner {
             RequestInner::Precomputed(result) => return Some(result),
-            RequestInner::Requested {
-                catalog,
-                generic_request,
-            } => {
+            RequestInner::Requested(generic_request) => {
                 let id = self.requested_id;
+                let catalog = generic_request.data.catalog.clone();
                 let waiter = generic_request.data.waiter.clone();
                 drop(generic_request); // allow cancellation
                 waiter.wait();
@@ -197,23 +190,14 @@ pub(super) enum RequestInner<T> {
     /// made.
     Precomputed(CatalogResult<T>),
     /// The request requires computation.
-    Requested {
-        catalog: Catalog,
-        generic_request: GenericRequest,
-    },
+    Requested(GenericRequest),
 }
 
 impl<T> Clone for RequestInner<T> {
     fn clone(&self) -> Self {
         match self {
             Self::Precomputed(result) => Self::Precomputed(result.clone()),
-            Self::Requested {
-                catalog,
-                generic_request,
-            } => Self::Requested {
-                catalog: catalog.clone(),
-                generic_request: generic_request.clone(),
-            },
+            Self::Requested(generic_request) => Self::Requested(generic_request.clone()),
         }
     }
 }

@@ -27,12 +27,11 @@ impl<T: CatalogObject> CacheEntry<T> {
         }
     }
 
-    pub(super) fn to_request_inner(&self, catalog: &Catalog) -> RequestInner<T> {
+    pub(super) fn to_request_inner(&self) -> RequestInner<T> {
         match self {
-            CacheEntry::Building { request_data, .. } => RequestInner::Requested {
-                catalog: catalog.clone(),
-                generic_request: GenericRequest::new(Arc::clone(request_data)),
-            },
+            CacheEntry::Building { request_data, .. } => {
+                RequestInner::Requested(GenericRequest::new(Arc::clone(request_data)))
+            }
             CacheEntry::Done(result) => RequestInner::Precomputed(result.clone()),
         }
     }
