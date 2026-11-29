@@ -8,6 +8,7 @@ use crate::gui::markdown::{md, md_bold_user_text};
 
 pub fn show(ui: &mut egui::Ui, app: &mut App) {
     egui::ScrollArea::vertical()
+        .id_salt(unique_id!())
         .auto_shrink(false)
         .show(ui, |ui| show_inner(ui, app));
 }

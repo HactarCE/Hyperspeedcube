@@ -132,6 +132,7 @@ pub fn show(app_ui: &mut AppUi, ui: &mut egui::Ui) {
 
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                     egui::ScrollArea::vertical()
+                        .id_salt(unique_id!())
                         .auto_shrink(false)
                         .show(ui, |ui| {
                             frame.show(ui, |ui| {

@@ -283,6 +283,7 @@ impl PuzzleWidget {
             if let Some(sim) = &sim {
                 egui::Panel::bottom(unique_id!(self.id)).show(ui, |ui| {
                     egui::ScrollArea::horizontal()
+                        .id_salt(unique_id!(self.id))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             let layout = egui::Layout::left_to_right(egui::Align::Center);
@@ -511,12 +512,15 @@ impl PuzzleWidget {
                         egui::CollapsingHeader::new("Error")
                             .default_open(true)
                             .show(ui, |ui| {
-                                egui::ScrollArea::both().show(ui, |ui| {
-                                    crate::gui::components::show_ariadne_error_in_egui(
-                                        ui,
-                                        &error.to_string(),
-                                    );
-                                });
+                                egui::ScrollArea::both().id_salt(unique_id!(self.id)).show(
+                                    ui,
+                                    |ui| {
+                                        crate::gui::components::show_ariadne_error_in_egui(
+                                            ui,
+                                            &error.to_string(),
+                                        );
+                                    },
+                                );
                             });
                     });
             });

@@ -56,6 +56,7 @@ impl TagMenu {
         ui.scope(|ui| {
             let tags = hyperpuzzle::TAGS.menu();
             egui::ScrollArea::vertical()
+                .id_salt(unique_id!())
                 .show(ui, |ui| self.show_tag_menu_node(ui, tags))
                 .inner
         })
@@ -127,7 +128,10 @@ impl TagMenu {
                             }
                         } else {
                             self.tag_checkbox_menu(ui, name.as_deref(), label, |ui| {
-                                egui::ScrollArea::vertical().show(ui, show_contents).inner
+                                egui::ScrollArea::vertical()
+                                    .id_salt(unique_id!())
+                                    .show(ui, show_contents)
+                                    .inner
                             })
                         }
                     }

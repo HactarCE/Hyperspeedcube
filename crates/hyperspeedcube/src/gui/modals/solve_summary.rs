@@ -197,6 +197,7 @@ impl SolveSummaryModal {
         ui.separator();
 
         egui::ScrollArea::both()
+            .id_salt(unique_id!())
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 1.0); // TODO: workaround for https://github.com/emilk/egui/issues/7910
@@ -205,6 +206,7 @@ impl SolveSummaryModal {
                     .show(ui, |ui| {
                         ui.group(|ui| {
                             egui::ScrollArea::horizontal()
+                                .id_salt(unique_id!())
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     self.show_comparison_table(ui, &app.leaderboards);

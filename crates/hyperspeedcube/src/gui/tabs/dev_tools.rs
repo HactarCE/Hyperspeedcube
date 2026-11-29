@@ -62,18 +62,21 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
     ui.group(|ui| {
         ui.take_available_space();
 
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            match state.current_tab {
-                DevToolsTab::HoverInfo => app
-                    .active_puzzle
-                    .with_view(|view| show_hover_info(ui, view))
-                    .unwrap_or_else(|| {
-                        ui.label("No active puzzle");
-                    }),
-                DevToolsTab::HpsGenerator => show_hps_generator(ui, app, &mut state),
-                DevToolsTab::Linter => show_linter(ui, &mut state),
-            };
-        })
+        egui::ScrollArea::both()
+            .id_salt(unique_id!())
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                match state.current_tab {
+                    DevToolsTab::HoverInfo => app
+                        .active_puzzle
+                        .with_view(|view| show_hover_info(ui, view))
+                        .unwrap_or_else(|| {
+                            ui.label("No active puzzle");
+                        }),
+                    DevToolsTab::HpsGenerator => show_hps_generator(ui, app, &mut state),
+                    DevToolsTab::Linter => show_linter(ui, &mut state),
+                };
+            })
     });
 }
 
@@ -219,6 +222,7 @@ fn show_hps_generator(ui: &mut egui::Ui, app: &mut App, state: &mut DevToolsStat
             ui.add_space(ui.spacing().item_spacing.x - ui.spacing().item_spacing.y);
 
             egui::ScrollArea::vertical()
+                .id_salt(unique_id!())
                 .auto_shrink(false)
                 .show(ui, |ui| show_orbit_list(ui, unique_id!(), app, state));
         },

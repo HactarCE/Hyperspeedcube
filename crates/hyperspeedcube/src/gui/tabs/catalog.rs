@@ -144,6 +144,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
         ui.add_space(ui.spacing().item_spacing.y);
 
         egui::ScrollArea::vertical()
+            .id_salt(unique_id!())
             .auto_shrink(false)
             .show(ui, |ui| {
                 let max_size = ui.max_rect().size().floor(); // needed to avoid "unaligned" visual warnings

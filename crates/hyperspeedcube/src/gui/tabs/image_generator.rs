@@ -8,6 +8,7 @@ use crate::gui::{EguiOptionValue, EguiValue};
 
 pub fn show(ui: &mut egui::Ui, app: &mut App) {
     egui::ScrollArea::both()
+        .id_salt(unique_id!())
         .auto_shrink(false)
         .show(ui, |ui| show_inner(ui, app));
 }

@@ -42,6 +42,7 @@ pub fn show(ui: &mut egui::Ui, _app: &mut App) {
     ui.data_mut(|data| data.insert_temp(filter_string_id, filter_string.clone()));
 
     egui::ScrollArea::new([true; 2])
+        .id_salt(unique_id!())
         .auto_shrink(false)
         .stick_to_bottom(true)
         .show(ui, |ui| {

@@ -56,6 +56,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
 
     ui.group(|ui| {
         egui::ScrollArea::both()
+            .id_salt(unique_id!())
             .auto_shrink(false)
             .show(ui, |ui| match *tab {
                 FiltersTab::AdHoc => {
@@ -924,6 +925,7 @@ fn show_filter_checkboxes_ui(
                 }
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
+                        .id_salt(unique_id!(&id))
                         .min_scrolled_height(300.0)
                         .max_height(100.0)
                         .show(ui, |ui| {
