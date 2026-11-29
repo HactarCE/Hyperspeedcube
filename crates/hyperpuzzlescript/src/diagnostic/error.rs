@@ -169,7 +169,7 @@ pub enum Error {
     #[error("path accesses beyond root")]
     BeyondRoot,
 
-    #[error("cannot assign to special value")]
+    #[error("cannot assign to special variable")]
     CannotAssignToSpecialVar(ast::SpecialVar),
     #[error("number of dimensions is undefined")]
     NoNdim,
