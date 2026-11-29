@@ -12,12 +12,16 @@ use crate::{AxisLayersInfo, Features, LayerFeatures, ParseError, Str};
 
 /// Parses a string containing puzzle notation into a list of [`Node`]s.
 pub fn parse_notation(s: &str, features: Features) -> Result<NodeList, Vec<ParseError<'_>>> {
-    Ok(crate::spanned::parse_notation(s, features)?.to_unspanned(s))
+    Ok(crate::spanned::parse_notation(s, features)
+        .into_result()?
+        .to_unspanned(s))
 }
 
 /// Parses a string containing a single [`Node`] of puzzle notation.
 pub fn parse_notation_node(s: &str, features: Features) -> Result<Node, Vec<ParseError<'_>>> {
-    Ok(crate::spanned::parse_notation_node(s, features)?.to_unspanned(s))
+    Ok(crate::spanned::parse_notation_node(s, features)
+        .into_result()?
+        .to_unspanned(s))
 }
 
 /// Parses a string containing a [`LayerPrefix`].
@@ -138,6 +142,8 @@ pub enum Node {
     Sq1Move(Sq1Move),
     /// WCA Megaminx scrambling move.
     MegaminxScrambleMove(MegaminxScrambleMove),
+    /// Parse error.
+    Error,
 }
 
 impl fmt::Display for Node {
@@ -152,6 +158,7 @@ impl fmt::Display for Node {
             Node::MegaminxScrambleMove(megaminx_scramble_move) => {
                 fmt::Display::fmt(megaminx_scramble_move, f)
             }
+            Node::Error => write!(f, "<error>"),
         }
     }
 }
@@ -204,6 +211,7 @@ impl Invert for Node {
             Node::MegaminxScrambleMove(megaminx_scramble_move) => {
                 Ok(Node::MegaminxScrambleMove(megaminx_scramble_move.inv()))
             }
+            Node::Error => Ok(Node::Error),
         }
     }
 

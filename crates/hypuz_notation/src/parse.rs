@@ -31,7 +31,7 @@ pub(crate) fn node_list_with_features<'src>(
 pub(crate) fn node_with_features<'src>(
     features: Features,
 ) -> impl NotationParser<'src, Spanned<Node>> {
-    node().with_ctx(features)
+    recovered_node().with_ctx(features)
 }
 
 pub(crate) fn layer_prefix_with_features<'src>(
@@ -45,15 +45,67 @@ pub(crate) fn layer_prefix_with_features<'src>(
 }
 
 fn node_list<'src>() -> impl NotationParser<'src, NodeList> {
-    node()
+    recovered_node()
         .separated_by(text::whitespace().at_least(1))
         .collect()
         .padded()
         .map(NodeList)
 }
 
+/// Characters that may end a node inside a group, in addition to whitespace and
+/// the end of the input.
+const NESTED_NODE_TERMINATORS: &str = ")]},:";
+
+/// Parser for a node that recovers from errors, for use at the top level of an
+/// input.
+fn recovered_node<'src>() -> impl NotationParser<'src, Spanned<Node>> {
+    node()
+        .then_ignore(node_boundary(""))
+        .recover_with(via_parser(error_node("")))
+}
+
+/// Zero-width parser that succeeds at the end of a node.
+///
+/// A node must be followed by whitespace, the end of the input, or one of
+/// `terminators`. Anything else is an error, which lets the whole node be
+/// consumed by [`error_node()`].
+fn node_boundary<'src>(terminators: &'static str) -> impl NotationParser<'src, ()> {
+    choice((
+        end(),
+        any()
+            .filter(move |c: &char| c.is_whitespace() || terminators.contains(*c))
+            .rewind()
+            .ignored(),
+    ))
+}
+
+/// Recovery parser that consumes invalid input and produces a [`Node::Error`].
+///
+/// Balanced delimiter blocks are consumed as a unit so that, for example, `[F
+/// -> U]` is reported as one error instead of several. Otherwise a run of
+/// non-whitespace characters is consumed. A run must not start with one of
+/// `terminators`, since that character may belong to an enclosing construct.
+fn error_node<'src>(terminators: &'static str) -> impl NotationParser<'src, Spanned<Node>> {
+    let delimited = choice((
+        nested_delimiters('[', ']', [('(', ')'), ('{', '}')], |_| ()),
+        nested_delimiters('(', ')', [('[', ']'), ('{', '}')], |_| ()),
+        nested_delimiters('{', '}', [('[', ']'), ('(', ')')], |_| ()),
+    ));
+
+    let word = any()
+        .filter(move |c: &char| !c.is_whitespace() && !terminators.contains(*c))
+        .then(any().filter(|c: &char| !c.is_whitespace()).repeated())
+        .ignored();
+
+    choice((delimited, word)).map(|()| Node::Error).spanned()
+}
+
 fn node<'src>() -> impl NotationParser<'src, Spanned<Node>> {
     recursive(|node| {
+        let node = node
+            .then_ignore(node_boundary(NESTED_NODE_TERMINATORS))
+            .recover_with(via_parser(error_node(NESTED_NODE_TERMINATORS)));
+
         let node_list = node
             .separated_by(text::whitespace().at_least(1))
             .collect()
@@ -124,8 +176,10 @@ fn node<'src>() -> impl NotationParser<'src, Spanned<Node>> {
         choice((
             just('.').to(Node::Pause),
             megaminx_scramble_move().map(Node::MegaminxScrambleMove),
-            repeatable_node,
+            // Try Square-1 notation before groups so that recovery in group
+            // contents cannot reinterpret valid Square-1 moves.
             sq1_move().map(Node::Sq1Move),
+            repeatable_node,
         ))
         .spanned()
     })

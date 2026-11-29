@@ -10,6 +10,9 @@ use chumsky::Parser;
 pub use crate::common::*;
 use crate::{Features, LayerFeatures, ParseError, Span, Spanned, Str, unspanned};
 
+/// Result type returned by parse functions that support error recovery.
+pub type ParseResult<'a, T> = chumsky::ParseResult<T, ParseError<'a>>;
+
 /// Resolves a span to a string.
 fn src(source: &str, span: Span) -> Str {
     source[span.into_range()].into()
@@ -17,21 +20,14 @@ fn src(source: &str, span: Span) -> Str {
 
 /// Parses a string containing puzzle notation into a list of [`Node`]s with
 /// attached span information.
-pub fn parse_notation(s: &str, features: Features) -> Result<NodeList, Vec<ParseError<'_>>> {
-    crate::parse::node_list_with_features(features)
-        .parse(s)
-        .into_result()
+pub fn parse_notation(s: &str, features: Features) -> ParseResult<'_, NodeList> {
+    crate::parse::node_list_with_features(features).parse(s)
 }
 
 /// Parses a string containing a single [`Node`] of puzzle notation with
 /// attached span information.
-pub fn parse_notation_node(
-    s: &str,
-    features: Features,
-) -> Result<Spanned<Node>, Vec<ParseError<'_>>> {
-    crate::parse::node_with_features(features)
-        .parse(s)
-        .into_result()
+pub fn parse_notation_node(s: &str, features: Features) -> ParseResult<'_, Spanned<Node>> {
+    crate::parse::node_with_features(features).parse(s)
 }
 
 /// Parses a string containing a [`LayerPrefix`] with attached span information.
@@ -106,6 +102,8 @@ pub enum Node {
     Sq1Move(Sq1Move),
     /// WCA Megaminx scrambling move.
     MegaminxScrambleMove(MegaminxScrambleMove),
+    /// Parse error.
+    Error,
 }
 
 impl Node {
@@ -141,6 +139,7 @@ impl Node {
             Node::MegaminxScrambleMove(megaminx_scramble_move) => {
                 unspanned::Node::MegaminxScrambleMove(*megaminx_scramble_move)
             }
+            Node::Error => unspanned::Node::Error,
         }
     }
 }

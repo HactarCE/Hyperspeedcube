@@ -373,3 +373,121 @@ fn resolve_signed_layer(max_layer: u16, allow_negatives: bool, layer: i16) -> Op
     .resolve(SignedLayer::new(layer).unwrap())
     .map(|l| l.to_u16())
 }
+
+#[test]
+fn test_notation_recovery() {
+    use crate::spanned::{Node, RepeatableNode};
+
+    fn is_move(node: &Node) -> bool {
+        matches!(node, Node::Repeatable { inner, .. } if matches!(**inner, RepeatableNode::Move(_)))
+    }
+    fn is_error(node: &Node) -> bool {
+        matches!(node, Node::Error)
+    }
+    fn is_group(node: &Node) -> bool {
+        matches!(node, Node::Repeatable { inner, .. } if matches!(**inner, RepeatableNode::Group { .. }))
+    }
+    fn is_sq1(node: &Node) -> bool {
+        matches!(node, Node::Sq1Move(_))
+    }
+    fn group_nodes(node: Node) -> Vec<Node> {
+        match node {
+            Node::Repeatable { inner, .. } => match &*inner {
+                RepeatableNode::Group { contents, .. } => contents
+                    .inner
+                    .0
+                    .iter()
+                    .map(|node| node.inner.clone())
+                    .collect(),
+                _ => panic!("not a group"),
+            },
+            _ => panic!("not a repeatable node"),
+        }
+    }
+
+    let parse = |s| {
+        let (output, errors) =
+            crate::spanned::parse_notation(s, Features::MAXIMAL).into_output_errors();
+        (
+            output.map(|list| {
+                list.0
+                    .into_iter()
+                    .map(|node| node.inner)
+                    .collect::<Vec<_>>()
+            }),
+            errors,
+        )
+    };
+
+    // Invalid node between valid nodes.
+    let (output, errors) = parse("R %F U");
+    assert!(!errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 3);
+    assert!(is_move(&nodes[0]));
+    assert!(is_error(&nodes[1]));
+    assert!(is_move(&nodes[2]));
+
+    // Bracketed transform with the wrong delimiter is one error.
+    let (output, errors) = parse("R [F -> U] U");
+    assert!(!errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 3);
+    assert!(is_move(&nodes[0]));
+    assert!(is_error(&nodes[1]));
+    assert!(is_move(&nodes[2]));
+
+    // Unclosed delimiter recovers to the end of the word.
+    let (output, errors) = parse("R{F->}");
+    assert!(!errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert!(is_error(&nodes[0]));
+
+    // Recovery also works inside groups.
+    for input in ["(R %F U)", "(R [F -> U] U)"] {
+        let (output, errors) = parse(input);
+        assert!(!errors.is_empty(), "{input}");
+        let nodes = output.unwrap();
+        assert_eq!(nodes.len(), 1, "{input}");
+        let group = group_nodes(nodes.into_iter().next().unwrap());
+        assert_eq!(group.len(), 3, "{input}");
+        assert!(is_move(&group[0]), "{input}");
+        assert!(is_error(&group[1]), "{input}");
+        assert!(is_move(&group[2]), "{input}");
+    }
+
+    // A malformed constraint is recovered as one error in place of its node.
+    let (output, errors) = parse("(R{F->} U)");
+    assert!(!errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 1);
+    let group = group_nodes(nodes.into_iter().next().unwrap());
+    assert_eq!(group.len(), 2);
+    assert!(is_error(&group[0]));
+    assert!(is_move(&group[1]));
+
+    // Valid group with a space before its closing delimiter still parses.
+    let (output, errors) = parse("(R U )");
+    assert!(errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert!(is_group(&nodes[0]));
+
+    // Square-1 notation still parses even though recovery is allowed inside
+    // groups.
+    let (output, errors) = parse("(0,0)");
+    assert!(errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert!(is_sq1(&nodes[0]));
+
+    let (output, errors) = parse("((0,0) R)");
+    assert!(errors.is_empty());
+    let nodes = output.unwrap();
+    assert_eq!(nodes.len(), 1);
+    let group = group_nodes(nodes.into_iter().next().unwrap());
+    assert_eq!(group.len(), 2);
+    assert!(is_sq1(&group[0]));
+    assert!(is_move(&group[1]));
+}
