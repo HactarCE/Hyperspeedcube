@@ -152,6 +152,7 @@ pub fn parser<'src>() -> impl Parser<'src, ParserInput<'src>, ast::Node, ParseEx
                     .map(|&(ref token, span)| {
                         let segment = match token {
                             StringSegmentToken::Literal => ast::StringSegment::Literal,
+                            StringSegmentToken::EscapedNewline => ast::StringSegment::Empty,
                             StringSegmentToken::Escape(c) => ast::StringSegment::Char(*c),
                             StringSegmentToken::Interpolation(items) => expr_clone
                                 .parse_with_state(make_input(span, items), state)

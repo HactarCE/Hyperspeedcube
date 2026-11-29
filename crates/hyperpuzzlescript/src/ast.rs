@@ -217,6 +217,8 @@ pub enum FnParam {
 pub enum StringSegment {
     /// Literal string segment.
     Literal,
+    /// Escaped newline.
+    Empty,
     /// Escape sequence. The contained character is the character that should
     /// appear in the output string.
     Char(char),

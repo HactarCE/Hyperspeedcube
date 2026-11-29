@@ -1075,6 +1075,7 @@ impl<'a> EvalCtx<'a> {
         for &(ref segment, span) in segments {
             match segment {
                 ast::StringSegment::Literal => output.push_str(&self[span], span),
+                ast::StringSegment::Empty => (),
                 ast::StringSegment::Char(c) => output.push_char(*c, span),
                 ast::StringSegment::Interpolation(expr) => {
                     let value = self.eval(expr)?;

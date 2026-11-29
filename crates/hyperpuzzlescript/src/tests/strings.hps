@@ -1,0 +1,8 @@
+assert_eq("a\nb", "a
+b")
+
+assert_eq("a\tb\n     c", "a	b
+     c")
+
+assert_eq("ab", "a\
+    b")

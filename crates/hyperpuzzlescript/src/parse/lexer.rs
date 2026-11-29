@@ -110,7 +110,8 @@ pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExt
             .clone()
             .with_ctx(LexCtx::IGNORE_NEWLINES)
             .delimited_by(just("${"), just('}'));
-        let string_escape = just("\\").ignore_then(any().try_map_with(|c, e| match c {
+        let escaped_newline = just("\\\n").ignore_then(text::whitespace());
+        let escaped_char = just("\\").ignore_then(any().try_map_with(|c, e| match c {
             't' => Ok('\t'),
             'r' => Ok('\r'),
             'n' => Ok('\n'),
@@ -125,7 +126,8 @@ pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExt
                 .repeated()
                 .at_least(1)
                 .to(StringSegmentToken::Literal),
-            string_escape.map(StringSegmentToken::Escape),
+            escaped_newline.to(StringSegmentToken::EscapedNewline),
+            escaped_char.map(StringSegmentToken::Escape),
             string_interpolation.map(StringSegmentToken::Interpolation),
         ))
         .map_with(|tok, e| (tok, span_from_extra(e)))
@@ -436,6 +438,7 @@ impl fmt::Display for Token {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StringSegmentToken {
     Literal,
+    EscapedNewline,
     Escape(char),
     Interpolation(Vec<Spanned<Token>>),
 }
@@ -443,6 +446,7 @@ impl fmt::Display for StringSegmentToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
             StringSegmentToken::Literal => "literal text",
+            StringSegmentToken::EscapedNewline => "escaped newline",
             StringSegmentToken::Escape(_) => "escape sequence using `\\`",
             StringSegmentToken::Interpolation(_) => "${...}",
         };
