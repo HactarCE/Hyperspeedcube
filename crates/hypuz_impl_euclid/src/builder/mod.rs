@@ -301,6 +301,12 @@ impl PuzzleProduct {
             .collect::<PerAxis<LayerMap>>(),
         );
 
+        for (axis, layers_info) in axis_layers.iter() {
+            if layers_info.max_layer == 0 {
+                warn_fn(eyre!("axis {:?} has no layers", &twists.axes.names[axis]));
+            }
+        }
+
         let axes_with_nontrivial_twists: Vec<Axis> = std::iter::zip(
             self.axis_orbit_layer_maps.iter_values(),
             symmetric_twist_system_component.axis_orbits.iter_values(),
