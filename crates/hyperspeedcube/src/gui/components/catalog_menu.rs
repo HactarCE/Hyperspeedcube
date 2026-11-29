@@ -66,10 +66,8 @@ impl PuzzleCatalogMenuUi {
 
 impl egui::Widget for &mut PuzzleCatalogMenuUi {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
-        let id_salt = 0;
-
         let collapsing_response = egui::CollapsingHeader::new("Select puzzle")
-            .id_salt(id_salt)
+            .id_salt(self.id)
             .open(ui.is_sizing_pass().then_some(self.is_open))
             .show_background(true)
             .show_unindented(ui, |ui| {
