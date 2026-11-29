@@ -84,7 +84,7 @@ impl Catalog {
     pub fn build<T: CatalogObject>(&self, id: &CatalogId) -> Request<T> {
         let (request, call_if_new) = self.new_request(id, 0);
         if let Some(f) = call_if_new {
-            std::thread::spawn(f);
+            spawn_build_thread::<T>(id, f);
         }
         request
     }
@@ -232,6 +232,18 @@ impl Catalog {
 
         (request, call_if_new)
     }
+}
+
+/// Spawns a thread that builds the object with the given ID.
+pub(super) fn spawn_build_thread<T: CatalogObject>(
+    id: &CatalogId,
+    f: impl FnOnce() + Send + 'static,
+) {
+    std::thread::Builder::new()
+        // thread name appears in panic messages
+        .name(format!("build {} `{id}`", T::catalog_type_name()))
+        .spawn(f)
+        .expect("failed to spawn build thread");
 }
 
 /// Data store for [`Catalog`].

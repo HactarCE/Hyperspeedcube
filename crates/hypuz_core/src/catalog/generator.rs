@@ -130,7 +130,7 @@ impl BuildCtx {
                         if let Some(f) = call_if_new {
                             // Still complete the build in case someone else
                             // requested it after we requested it.
-                            std::thread::spawn(f);
+                            spawn_build_thread::<T>(id, f);
                         }
                         return Err(e);
                     }
