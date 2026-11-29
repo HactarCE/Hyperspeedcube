@@ -25,6 +25,8 @@ fn test_exercise_hps_euclid() -> eyre::Result {
         // 4D truncations
         "rhombic_dodecahedron_ft_2",
         "hypercube_truncation_test_ft",
+        "product([megaminx(1), line(3)])",
+        "product([line(2),line(2),line(2),line(2)])",
     ] {
         println!("Testing {puzzle_id} ...");
 

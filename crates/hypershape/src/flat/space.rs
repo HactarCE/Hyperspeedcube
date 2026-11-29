@@ -150,6 +150,17 @@ impl Space {
         let polytope_data_to_id =
             HashMap::from_iter(polytopes.iter().map(|(id, data)| (data.clone(), id)));
 
+        if ndim == 1 {
+            // Add a hyperplane for each vertex
+            for (_, coordinates) in vertex_coordinates.iter() {
+                hyperplanes.push(
+                    Hyperplane::new(coordinates, 1.0)
+                        .ok_or_eyre("error construction hyperplane")?
+                        .canonicalize_unoriented(),
+                )?;
+            }
+        }
+
         Ok(Self {
             id,
 
