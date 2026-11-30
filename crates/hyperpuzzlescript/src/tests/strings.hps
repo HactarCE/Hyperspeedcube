@@ -6,3 +6,23 @@ assert_eq("a\tb\n     c", "a	b
 
 assert_eq("ab", "a\
     b")
+
+// raw strings do not process escapes
+assert_eq("a\\nb", r"a\nb")
+assert_eq("\\", r"\")
+assert_eq("", r"")
+assert_eq("multi\nline", r"multi
+line")
+
+// raw strings do not interpolate
+x = "interpolated"
+assert_eq("\${x}", r"${x}")
+
+// `"` is allowed in a raw string if it is not followed by the terminating `#`s
+assert_eq("a\"b", r#"a"b"#)
+assert_eq("a\"#b", r##"a"#b"##)
+assert_eq("\"quoted\"", r#""quoted""#)
+
+// `r` is still a valid identifier
+r = 3
+assert_eq(r, 3)

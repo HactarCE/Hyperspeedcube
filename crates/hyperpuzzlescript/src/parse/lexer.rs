@@ -8,6 +8,7 @@ pub(super) type LexError<'src> = Rich<'src, char, SimpleSpan>;
 pub(super) type LexState = extra::SimpleState<FileId>;
 pub(super) type LexExtra<'src> = extra::Full<LexError<'src>, LexState, ()>;
 type LexExtraInternal<'src> = extra::Full<LexError<'src>, LexState, LexCtx>;
+type LexMapExtra<'src, 'b> = chumsky::input::MapExtra<'src, 'b, &'src str, LexExtraInternal<'src>>;
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
 struct LexCtx {
@@ -62,6 +63,30 @@ fn ident_or_keyword<'src, E: extra::ParserExtra<'src, &'src str, Error = LexErro
 
 pub fn is_valid_ident(s: &str) -> bool {
     ident_or_keyword::<extra::Err<_>>().parse(s).output() == Some(&Token::Ident)
+}
+
+/// Raw string literal, with the same semantics as a Rust raw string literal: no
+/// escape sequences and no interpolation, and `"` is only allowed if it is not
+/// followed by the terminating sequence of `#`s.
+fn raw_string_literal<'src>() -> impl Clone + Parser<'src, &'src str, Token, LexExtraInternal<'src>>
+{
+    let closing = just('"').then(
+        just('#')
+            .repeated()
+            .configure(|cfg, &hash_count: &usize| cfg.exactly(hash_count)),
+    );
+    let contents = any().and_is(closing.clone().not()).repeated().to_slice();
+
+    just('r')
+        .ignore_then(just('#').repeated().count())
+        .then_ignore(just('"'))
+        .then_with_ctx(contents.map_with(|_, e| e.span()).then_ignore(closing))
+        .map_with(|(_, contents_span), e: &mut LexMapExtra<'src, '_>| {
+            Token::StringLiteral(vec![(
+                StringSegmentToken::Literal,
+                super::span_with_file(**e.state(), contents_span),
+            )])
+        })
 }
 
 pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExtra<'src>> {
@@ -121,6 +146,8 @@ pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExt
                 format!("unknown escape character: {c:?}"),
             )),
         }));
+
+        // String literal with escapes and `${expr}` interpolation.
         let string_literal = choice((
             none_of(super::CHARS_THAT_MUST_BE_ESCAPED_IN_STRING_LITERALS)
                 .repeated()
@@ -135,6 +162,8 @@ pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExt
         .collect()
         .delimited_by(just('"'), just('"'))
         .map(Token::StringLiteral);
+
+        let raw_string_literal = raw_string_literal();
 
         let map_literal = tokens
             .clone()
@@ -166,6 +195,7 @@ pub fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<Spanned<Token>>, LexExt
             .to(Token::FilePath);
 
         choice((
+            raw_string_literal,
             ident_or_keyword,
             special_ident,
             numeric_literal,

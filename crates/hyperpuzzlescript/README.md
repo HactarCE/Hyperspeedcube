@@ -21,7 +21,16 @@ some_string = "strings use double quotes"
 another_string = "${some_string} and support interpolation" ++ " and concatenation" ++ "
 and literal newlines
 and \"escapes\" like \\ (backslash), \n (newline), and \t (tab)
+
+backslash at the end of a line \
+ignores the new\
+    line and any indentation
 "
+
+// raw strings (like in Rust) do not process escapes or interpolation
+some_raw_string = r"no \n escapes and no ${interpolation}"
+// add `#`s to allow `"` in a raw string
+raw_string_with_quotes = r#"a "quoted" string"#
 
 // all numbers are 64-bit floating-point
 // there are three number types: Nat ⊂ Int ⊂ Num
