@@ -406,6 +406,20 @@ impl Motor {
         }
     }
 
+    /// Same as [`Self::canonicalize()`], but returns the input unchanged if the
+    /// motor is zero.
+    #[must_use]
+    pub fn canonicalize_infalliable(&self) -> Self {
+        self.canonicalize().unwrap_or_else(|| self.clone())
+    }
+    /// Same as [`Self::canonicalize_up_to_180()`], but returns the input unchanged if the
+    /// motor is zero.
+    #[must_use]
+    pub fn canonicalize_up_to_180_infallible(&self) -> Self {
+        self.canonicalize_up_to_180()
+            .unwrap_or_else(|| self.clone())
+    }
+
     /// Transforms an object using the motor.
     ///
     /// This method does not support transforming `Vector` because this is

@@ -198,7 +198,7 @@ fn new_hps_map() -> Value {
 struct CanonicalMotor(Motor);
 impl CanonicalMotor {
     pub fn new(m: Motor) -> Self {
-        Self(m.canonicalize_up_to_180().unwrap_or(m))
+        Self(m.canonicalize_up_to_180_infallible())
     }
 }
 impl Ndim for CanonicalMotor {
