@@ -159,7 +159,11 @@ pub fn build_4d_gizmo(
                         primary: init_axis,
                         secondary
                     }
-                    .name(&twists.axes.names, &twists.named_point_names),
+                    .name(
+                        &twists.axes.names,
+                        &twists.named_point_names,
+                        twists.twist_family_separator
+                    ),
                     gizmo_pole_distance,
                 ));
                 continue 'facet;
@@ -187,7 +191,11 @@ pub fn build_4d_gizmo(
                             primary: init_axis,
                             secondary
                         }
-                        .name(&twists.axes.names, &twists.named_point_names)
+                        .name(
+                            &twists.axes.names,
+                            &twists.named_point_names,
+                            twists.twist_family_separator
+                        )
                     ));
                     None
                 }
@@ -235,7 +243,11 @@ pub fn build_4d_gizmo(
                     primary: axis,
                     secondary: transformed_secondary,
                 }
-                .name(&twists.axes.names, &twists.named_point_names);
+                .name(
+                    &twists.axes.names,
+                    &twists.named_point_names,
+                    twists.twist_family_separator,
+                );
                 gizmo_twists.push(Transform::new(family_str, None).into())?;
             }
         }

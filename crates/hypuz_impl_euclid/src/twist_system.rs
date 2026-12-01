@@ -75,6 +75,12 @@ pub struct SymmetricTwistSystemComponent {
     /// Physical location of each named point, for constructing simple direct
     /// rotations from one named point to another.
     pub named_point_vectors: Arc<PerNamedPoint<Vector>>,
+
+    /// Separator before each named point in a stabilizer twist and before the
+    /// jumble suffix in a jumbling twist.
+    ///
+    /// This is always either `_` or the empty string.
+    pub twist_family_separator: &'static str,
 }
 
 impl Component<TwistSystem> for SymmetricTwistSystemComponent {}
@@ -115,6 +121,30 @@ impl SymmetricTwistSystemComponent {
         ))
     }
 
+    /// Splits a twist family into an axis and a named point set. Returns `None`
+    /// if the twist cannot be parsed as a stabilizer twist with nonempty
+    /// stabilizer set.
+    pub(super) fn split_twist_family_str<'a>(&self, family: &'a str) -> Option<(&'a str, &'a str)> {
+        if self.twist_family_separator.is_empty() {
+            let first_char = family.chars().next()?;
+            let i = first_char.len_utf8();
+            (family.len() > i).then_some(family.split_at(i))
+        } else {
+            family.split_once(self.twist_family_separator)
+        }
+    }
+    /// Parses a named point set as it would appear in a twist family.
+    ///
+    /// Returns `None` if any name cannot be resolved.
+    fn parse_named_point_set<'a>(&self, named_point_set_str: &'a str) -> Option<NamedPointSet> {
+        named_point_set_str
+            .split(self.twist_family_separator)
+            // when separator is "", ignore empty substrings at beginning & end
+            .filter(|s| !(self.twist_family_separator.is_empty() && s.is_empty()))
+            .map(|s| self.named_point_names.lookup(s))
+            .collect()
+    }
+
     /// Resolves a twist transform to an axis and a group element, with an
     /// optional jumble angle.
     pub fn resolve_twist_transform(
@@ -122,8 +152,7 @@ impl SymmetricTwistSystemComponent {
         transform: &Transform,
     ) -> Result<(Axis, GroupElementId, Option<Float>), TwistError> {
         let Some(axis) = self.axes.names.lookup(&transform.family) else {
-            let separator = '_'; // TODO: correct number of underscores (maybe none)
-            if let Some((primary_axis_str, rest)) = transform.family.split_once(separator)
+            if let Some((primary_axis_str, rest)) = self.split_twist_family_str(&transform.family)
                 && let Some(primary) = self.axes.names.lookup(primary_axis_str)
             {
                 // 3D jumbling notation
@@ -136,11 +165,7 @@ impl SymmetricTwistSystemComponent {
                 }
 
                 // 4D stabilizer notation
-                if let Some(secondary) = rest
-                    .split(separator)
-                    .map(|s| self.named_point_names.lookup(s))
-                    .collect::<Option<_>>()
-                    .map(NamedPointSet::new)
+                if let Some(secondary) = self.parse_named_point_set(rest)
                     && let Some(unit_twist) = self
                         .resolve_stabilizer_twist_transform(StabilizerFamily { primary, secondary })
                 {

@@ -25,15 +25,18 @@ pub struct StabilizerFamily {
 
 impl StabilizerFamily {
     /// Returns the name for the stabilizer family, in human-friendly notation.
-    pub fn name(&self, axis_names: &Names<Axis>, named_point_names: &Names<NamedPoint>) -> String {
+    pub fn name(
+        &self,
+        axis_names: &Names<Axis>,
+        named_point_names: &Names<NamedPoint>,
+        separator: &str,
+    ) -> String {
         let primary = &axis_names[self.primary];
         if named_point_names.is_empty() {
             primary.to_string()
         } else {
-            format!(
-                "{primary}_{}", // TODO: proper separator
-                self.secondary.name(named_point_names),
-            )
+            let secondary = self.secondary.name(named_point_names, separator);
+            format!("{primary}{separator}{secondary}")
         }
     }
 }

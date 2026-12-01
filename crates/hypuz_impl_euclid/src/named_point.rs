@@ -76,8 +76,8 @@ impl NamedPointSet {
     }
 
     /// Returns the name for the set, in human-friendly notation.
-    pub fn name(&self, named_point_names: &Names<NamedPoint>) -> String {
-        self.iter().map(|p| &named_point_names[p]).join("_") // TODO: proper separator
+    pub fn name(&self, named_point_names: &Names<NamedPoint>, separator: &str) -> String {
+        self.iter().map(|p| &named_point_names[p]).join(separator)
     }
 }
 

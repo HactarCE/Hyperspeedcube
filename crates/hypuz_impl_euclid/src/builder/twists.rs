@@ -566,11 +566,25 @@ impl TwistSystemProduct {
         let axis_undeorbiters = Arc::new(self.build_axis_undeorbiters()?);
         build_ctx.pop_task();
 
+        // Use `_` in twist families iff any axis or named point contains
+        // multiple codepoints (`char`s).
+        let stabilizer_twists_need_separator = std::iter::chain(
+            axes.names.list().iter_values(),
+            named_point_names.list().iter_values(),
+        )
+        .any(|name| name.chars().count() > 1);
+        let twist_family_separator = if stabilizer_twists_need_separator {
+            "_"
+        } else {
+            ""
+        };
+
         build_ctx.push_task("building axis orbits");
         let axis_orbits = Arc::new(self.build_axis_orbits(
             build_ctx,
             &axes.names,
             &named_point_names,
+            twist_family_separator,
             warn_fn,
         )?);
         build_ctx.pop_task();
@@ -589,6 +603,8 @@ impl TwistSystemProduct {
             named_point_action: self.named_point_action.clone(),
             named_point_names,
             named_point_vectors: Arc::new(self.named_point_vectors.clone()),
+
+            twist_family_separator,
         });
         components.insert(Arc::clone(&sym_twist_system));
         build_ctx.pop_task();
@@ -637,8 +653,9 @@ impl TwistSystemProduct {
         }
 
         build_ctx.push_task("constructing TwistToPgaMotor");
+        let sym_twist_system_ref = Arc::clone(&sym_twist_system);
         components.insert(TwistToPgaMotor::new(move |twist_transform| {
-            sym_twist_system
+            sym_twist_system_ref
                 .twist_motor(&Move::from(twist_transform.clone()))
                 .ok()
         }));
@@ -653,9 +670,8 @@ impl TwistSystemProduct {
             components,
             axes: Arc::clone(&axes),
             axis_from_family: Box::new(move |family_str| {
-                // TODO: correct number of underscores
-                let axis_name = match family_str.split_once('_') {
-                    Some((first, _)) => first,
+                let axis_name = match sym_twist_system.split_twist_family_str(family_str) {
+                    Some((axis, _)) => axis,
                     None => family_str,
                 };
                 axes.names.lookup(axis_name)
@@ -734,6 +750,7 @@ impl TwistSystemProduct {
         build_ctx: &BuildCtx,
         axis_names: &Names<Axis>,
         named_point_names: &Names<NamedPoint>,
+        twist_family_separator: &str,
         _warn_fn: &mut impl FnMut(eyre::Report),
     ) -> Result<PerAxisOrbit<SymmetricTwistSystemAxisOrbit>> {
         let mut ret = PerAxisOrbit::new();
@@ -776,7 +793,7 @@ impl TwistSystemProduct {
                     primary: orbit.first(),
                     secondary: secondary.clone(),
                 }
-                .name(axis_names, named_point_names);
+                .name(axis_names, named_point_names, twist_family_separator);
 
                 build_ctx.push_task(format!("computing orbit of {twist_name}"));
 

@@ -14,10 +14,10 @@ General Euclidean puzzle backend for Hyperspeedcube
 - [x] fix axis names
 - [x] merge axes and named points, or otherwise ensure that the lowercase letters remain in sync
 - [x] do expensive calculations in `build` function, not when generating spec
-- [ ] Hyperpuzzlescript API
-- [ ] proper number of underscores
-  - [ ] when making gizmos (3D & 4D)
-  - [ ] when parsing twists
-  - [ ] when parsing axis from twist
+- [x] Hyperpuzzlescript API
+- [x] proper number of underscores
+  - [x] when making gizmos (3D & 4D)
+  - [x] when parsing twists
+  - [x] when parsing axis from twist
 - [ ] sort axes by name for canonical scrambling etc
 - [ ] fix animations for 180-degree turns

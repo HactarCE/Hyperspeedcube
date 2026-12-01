@@ -350,6 +350,7 @@ impl PuzzleProduct {
         let axis_names = Arc::clone(&twists.axes.names);
         let symmetric_twist_system_component_ref = Arc::clone(&symmetric_twist_system_component);
         let has_jumbling = symmetric_twist_system_component_ref.has_jumbling();
+        let twist_family_separator = symmetric_twist_system_component_ref.twist_family_separator;
         let axis_layers_ref = Arc::clone(&axis_layers);
         let get_gizmo_twist = Box::new(
             move |gizmo_face: GizmoFace,
@@ -393,7 +394,7 @@ impl PuzzleProduct {
                                 j.on_axis_with_layers(
                                     twist.layers.clone(),
                                     &twist.transform.family,
-                                    "_", // TODO: correct number of underscores (may be 0)
+                                    twist_family_separator,
                                 )
                             })
                             .collect(),
