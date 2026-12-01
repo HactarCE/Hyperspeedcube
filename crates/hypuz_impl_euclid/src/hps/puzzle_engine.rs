@@ -43,15 +43,20 @@ impl HpsEngine for EuclidPuzzleEngine {
         let name = hps_gen.names[0].clone();
         let aliases = hps_gen.names[1..].to_vec();
 
-        let is_generator = hps_gen.gen_fn.is_some();
-        let tags = get_tags(ctx, &mut hps_gen.kwargs, is_generator)?;
+        let tags = pop_tags_from_kwargs(ctx, &mut hps_gen.kwargs)?;
 
+        let mut generator_tags = tags.clone();
+        if hps_gen.gen_fn.is_some() {
+            generator_tags
+                .insert_named("generator", true.into())
+                .at(caller_span)?;
+        }
         let generator_list_entry = Arc::new(PuzzleListEntry {
             id: CatalogId::new(id.clone(), vec![], None),
             version: None,
             name,
             aliases,
-            tags: tags.clone(),
+            tags: generator_tags,
         });
 
         catalog.add::<PuzzleListEntry>(hps_gen.make_generator_with_empty(
@@ -60,11 +65,10 @@ impl HpsEngine for EuclidPuzzleEngine {
             move |build_ctx, tx, mut kwargs| {
                 let id = build_ctx.id().clone();
                 pop_kwarg!(kwargs, name: ListOrVal<String>);
-                let tags = if is_generator {
-                    tx.eval_blocking(Scope::new(), move |ctx| get_tags(ctx, &mut kwargs, false))??
-                } else {
-                    tags.clone()
-                };
+                let mut tags = tags.clone();
+                tags.merge_from(tx.eval_blocking(Scope::new(), move |ctx| {
+                    pop_tags_from_kwargs(ctx, &mut kwargs)
+                })??);
 
                 let mut aliases = name.0;
                 if aliases.is_empty() {
@@ -306,24 +310,14 @@ impl HpsEngine for EuclidPuzzleEngine {
     }
 }
 
-fn get_tags(
-    ctx: &mut EvalCtx<'_>,
-    kwargs: &mut Map,
-    is_generator: bool,
-) -> Result<TagSet, HpsEngineError> {
-    let mut tags = match kwargs.get("tags") {
+fn pop_tags_from_kwargs(ctx: &mut EvalCtx<'_>, kwargs: &mut Map) -> Result<TagSet, HpsEngineError> {
+    let mut tags = match kwargs.swap_remove("tags") {
         Some(v) if !v.is_null() => tags_from_map(ctx, Arc::clone(v.as_ref()?)),
         _ => TagSet::new(),
     };
-    if !is_generator {
-        kwargs.swap_remove("tags");
-    }
 
     // IIFE to mimic try_block
     (|| {
-        if is_generator {
-            tags.insert_named("generator", true.into())?;
-        }
         tags.insert_named("solid", true.into())?;
         tags.insert_named("doctrinaire", true.into())?;
         tags.insert_named("pseudodoctrinaire", true.into())?;

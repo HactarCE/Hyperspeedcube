@@ -4,7 +4,7 @@
 //! test assertions scattered throughout.
 
 use hypuz_core::math::RotDir;
-use hypuz_core::{Puzzle, ScrambleParams, ScrambleType};
+use hypuz_core::{Puzzle, PuzzleListEntry, ScrambleParams, ScrambleType};
 use hypuz_impl_euclid::NdEuclidPuzzleGeometry;
 
 use crate::{catalog, load_global_catalog};
@@ -49,6 +49,29 @@ fn test_exercise_hps_euclid() -> eyre::Result {
             }
         }
     }
+
+    Ok(())
+}
+
+#[test]
+fn test_hps_euclid_generator_tags() -> eyre::Result {
+    load_global_catalog();
+
+    // Test tags on generator with args
+    let gen_list_entry = catalog().build_blocking::<PuzzleListEntry>(&"hypercube_ft".parse()?)?;
+    let puz_list_entry =
+        catalog().build_blocking::<PuzzleListEntry>(&"hypercube_ft(3)".parse()?)?;
+    // tags from generator
+    assert!(gen_list_entry.tags.has_present("author"));
+    assert!(puz_list_entry.tags.has_present("author"));
+    // tags from puzzle
+    assert!(!gen_list_entry.tags.has_present("leaderboard"));
+    assert!(puz_list_entry.tags.has_present("leaderboard"));
+    // tags from engine
+    assert!(gen_list_entry.tags.has_present("generator"));
+    assert!(!puz_list_entry.tags.has_present("generator"));
+    assert!(gen_list_entry.tags.has_present("ndim"));
+    assert!(puz_list_entry.tags.has_present("ndim"));
 
     Ok(())
 }
