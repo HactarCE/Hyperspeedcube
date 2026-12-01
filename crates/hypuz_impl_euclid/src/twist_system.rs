@@ -93,32 +93,15 @@ impl SymmetricTwistSystemComponent {
 
     /// Returns the motor for a twist.
     pub fn twist_motor(&self, twist: &Move) -> Result<Motor> {
-        let (_axis, element, jumble_offset) = self.resolve_twist(twist)?;
-        let mut ret = self.group.motor(element);
-        if let Some((jumble_motor, _jumble_angle)) = jumble_offset {
-            ret = jumble_motor * ret;
-        }
-        Ok(ret)
+        Ok(self.resolve_twist(twist)?.motor(self))
     }
 
     /// Resolves a twist to an axis and a group element, with an optional jumble
     /// offset expressed as a motor and an angle.
-    pub fn resolve_twist(
-        &self,
-        twist: &Move,
-    ) -> Result<(Axis, GroupElementId, Option<(Motor, Float)>), TwistError> {
-        let (axis, element, jumble_angle) = self.resolve_twist_transform(&twist.transform)?;
-        Ok((
-            axis,
-            self.group.powi(element, twist.multiplier.0),
-            jumble_angle.map(|angle| {
-                let angle =
-                    hypermath::util::canonicalize_angle(angle * twist.multiplier.0 as Float);
-                let v = &self.axis_vectors.vectors_by_id[axis];
-                let jumble_transform = Motor::from_angle_around_3d_vector(v, -angle); // negate for clockwise
-                (jumble_transform, angle)
-            }),
-        ))
+    pub fn resolve_twist(&self, twist: &Move) -> Result<ResolvedTwistTransform, TwistError> {
+        Ok(self
+            .resolve_twist_transform(&twist.transform)?
+            .multiply(&self.group, twist.multiplier))
     }
 
     /// Splits a twist family into an axis and a named point set. Returns `None`
@@ -150,7 +133,7 @@ impl SymmetricTwistSystemComponent {
     pub fn resolve_twist_transform(
         &self,
         transform: &Transform,
-    ) -> Result<(Axis, GroupElementId, Option<Float>), TwistError> {
+    ) -> Result<ResolvedTwistTransform, TwistError> {
         let Some(axis) = self.axes.names.lookup(&transform.family) else {
             if let Some((primary_axis_str, rest)) = self.split_twist_family_str(&transform.family)
                 && let Some(primary) = self.axes.names.lookup(primary_axis_str)
@@ -159,17 +142,32 @@ impl SymmetricTwistSystemComponent {
                 let (_, axis_orbit) = self.axis_undeorbiters[primary];
                 if let Some(jumble_data) = &self.axis_orbits[axis_orbit].jumble_data
                     && let Ok(jumble_suffix) = rest.parse()
-                    && let Some(angle) = jumble_data.suffix_to_angle(jumble_suffix)
+                    && let Some(jumble_angle) = jumble_data.suffix_to_angle(jumble_suffix)
                 {
-                    return Ok((primary, GroupElementId::IDENTITY, Some(angle)));
+                    return Ok(ResolvedTwistTransform {
+                        primary,
+                        secondary: Some(NamedPointSet::EMPTY),
+                        group_elem: GroupElementId::IDENTITY,
+                        jumble_angle: Some(jumble_angle),
+                        preferred_rot_dir: RotDir::Cw,
+                    });
                 }
 
                 // 4D stabilizer notation
                 if let Some(secondary) = self.parse_named_point_set(rest)
-                    && let Some(unit_twist) = self
-                        .resolve_stabilizer_twist_transform(StabilizerFamily { primary, secondary })
+                    && let Some(unit_twist) =
+                        self.resolve_stabilizer_twist_transform(&StabilizerFamily {
+                            primary,
+                            secondary: secondary.clone(),
+                        })
                 {
-                    return Ok((primary, unit_twist.element, None));
+                    return Ok(ResolvedTwistTransform {
+                        primary,
+                        secondary: Some(secondary),
+                        group_elem: unit_twist.element,
+                        jumble_angle: None,
+                        preferred_rot_dir: RotDir::Cw,
+                    });
                 }
             }
 
@@ -177,12 +175,19 @@ impl SymmetricTwistSystemComponent {
         };
 
         if transform.constraints.is_none()
-            && let Some(unit_twist) = self.resolve_stabilizer_twist_transform(StabilizerFamily {
+            && let Some(unit_twist) = self.resolve_stabilizer_twist_transform(&StabilizerFamily {
                 primary: axis,
                 secondary: NamedPointSet::EMPTY,
             })
         {
-            return Ok((axis, unit_twist.element, None)); // 3D stabilizer notation
+            // 3D stabilizer notation
+            return Ok(ResolvedTwistTransform {
+                primary: axis,
+                secondary: Some(NamedPointSet::EMPTY),
+                group_elem: unit_twist.element,
+                jumble_angle: None,
+                preferred_rot_dir: RotDir::Cw,
+            });
         }
 
         let constraint_set = self.constraints_from_notation(
@@ -233,13 +238,19 @@ impl SymmetricTwistSystemComponent {
             return Err(TwistError::Identity);
         }
 
-        Ok((axis, element, None))
+        Ok(ResolvedTwistTransform {
+            primary: axis,
+            secondary: None,
+            group_elem: element,
+            jumble_angle: None,
+            preferred_rot_dir: RotDir::Cw,
+        })
     }
 
     /// Resolves a stabilizer family to a unique minimal clockwise twist.
     pub fn resolve_stabilizer_twist_transform(
         &self,
-        stabilizer_family: StabilizerFamily,
+        stabilizer_family: &StabilizerFamily,
     ) -> Option<UniqueMinimalClockwiseGenerator> {
         let (conjugating_element, orbit_index) = self.axis_undeorbiters[stabilizer_family.primary];
         let axis_orbit = &self.axis_orbits[orbit_index];
@@ -301,8 +312,30 @@ impl SymmetricTwistSystemComponent {
         assert_eq!(actual_period, expected_period.get() as usize);
         let m = self.group.motor(element);
 
+        // Check twist direction (clockwise vs. counterclockwise).
+        // Clockwise and None (ambiguous 180°) are both ok.
+        let rot_dir = self.twist_transform_rotation_direction(stabilizer_family, m);
+        if actual_period == 2 {
+            assert_eq!(None, rot_dir);
+        } else {
+            assert_eq!(Some(RotDir::Cw), rot_dir);
+        }
+
+        // The only thing we can't (easily) check here is whether there is
+        // exists a smaller group element with the same properties.
+    }
+
+    /// Returns the direction of the rotation specified by `m`, relative to the
+    /// given stabilizer family (which is assumed to be stabilized by `m`), or
+    /// `None` if it is 180°.
+    fn twist_transform_rotation_direction(
+        &self,
+        stabilizer_family: &StabilizerFamily,
+        m: Motor,
+    ) -> Option<RotDir> {
         // Check primary vector is stabilized.
         let primary = &self.axis_vectors.vectors_by_id[stabilizer_family.primary];
+        #[cfg(any(debug_assertions, test))]
         hypermath::assert_approx_eq!(m.transform(primary), primary);
 
         let mut stabilized_vectors = vec![primary.clone()];
@@ -312,6 +345,7 @@ impl SymmetricTwistSystemComponent {
             let secondary = stabilizer_family
                 .secondary
                 .vector(&self.named_point_vectors);
+            #[cfg(any(debug_assertions, test))]
             hypermath::assert_approx_eq!(m.transform(&secondary), secondary);
             stabilized_vectors.push(secondary);
         }
@@ -321,23 +355,20 @@ impl SymmetricTwistSystemComponent {
                 .expect("no arbitrary perpendicular vector");
         let arbitrary_vector_end = m.transform(&arbitrary_vector_start);
 
-        // Check twist direction (clockwise vs. counterclockwise).
-        // Negative (clockwise) or zero (ambiguous 180°) are both ok.
-        let sign_indicator_matrix = Matrix::from_cols(
+        let determinant = Matrix::from_cols(
             std::iter::chain(
                 stabilized_vectors,
                 [arbitrary_vector_start, arbitrary_vector_end],
             )
             .collect_vec(),
-        );
-        if actual_period == 2 {
-            assert!(APPROX.eq_zero(sign_indicator_matrix.determinant()));
-        } else {
-            assert!(APPROX.is_neg(sign_indicator_matrix.determinant()));
-        }
+        )
+        .determinant();
 
-        // The only thing we can't check here is whether there is exists a
-        // smaller group element with the same properties.
+        match APPROX.cmp_zero(determinant) {
+            std::cmp::Ordering::Less => Some(RotDir::Cw),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(RotDir::Ccw),
+        }
     }
 
     /// Returns a constraint set specifying a random non-identity transformation
@@ -517,6 +548,80 @@ impl SymmetricTwistSystemComponent {
         self.axis_orbits
             .iter()
             .any(|(_, o)| o.jumble_data.is_some())
+    }
+}
+
+/// Twist family that has been resolved to a geometric transform.
+pub struct ResolvedTwistTransform {
+    /// Axis of the twist.
+    pub primary: Axis,
+    /// Named point set setwise-stabilized by the twist.
+    ///
+    /// This is `None` if the twist uses constraint notation.
+    pub secondary: Option<NamedPointSet>,
+    /// Element from the grip group by which the twist transforms pieces,
+    /// **not** including the jumble offset.
+    pub group_elem: GroupElementId,
+    /// Optional jumble offset, expressed as an angle of rotation around
+    /// `primary`. The angle is approximately in the range `-π..=π`.
+    pub jumble_angle: Option<Float>,
+    /// Preferred direction for 180° rotations.
+    pub preferred_rot_dir: RotDir,
+}
+
+impl ResolvedTwistTransform {
+    /// Multiplies the twist transform by a signed amount.
+    pub fn multiply(mut self, group: &IsometryGroup, multiplier: Multiplier) -> Self {
+        self.group_elem = group.powi(self.group_elem, multiplier.0);
+        self.jumble_angle = self
+            .jumble_angle
+            .map(|angle| hypermath::util::minimize_angle(angle * multiplier.0 as Float, None));
+        if multiplier.0 < 0 {
+            self.preferred_rot_dir = -self.preferred_rot_dir;
+        }
+        self
+    }
+
+    /// Returns the motor for animation purposes.
+    pub fn motor(&self, twists: &SymmetricTwistSystemComponent) -> Motor {
+        let group = &twists.group;
+
+        let mut m = group.motor(self.group_elem);
+
+        if let Some(jumble_motor) = self.jumble_offset_motor(&twists.axis_vectors) {
+            m = jumble_motor * m;
+        }
+
+        if let Some(secondary) = &self.secondary
+            && self.group_elem != GroupElementId::IDENTITY
+            && !group.is_reflection(self.group_elem)
+            && group.compose(self.group_elem, self.group_elem) == GroupElementId::IDENTITY
+            && let Some(halfway) = Motor::slerp(&Motor::ident(twists.ndim()), &m, 0.5)
+        {
+            // group element is a 180° rotation, so reverse the motor if needed
+            let stabilizer_family = StabilizerFamily {
+                primary: self.primary,
+                secondary: secondary.clone(),
+            };
+            if twists.twist_transform_rotation_direction(&stabilizer_family, halfway)
+                != Some(self.preferred_rot_dir)
+            {
+                m.reverse()
+            } else {
+                m
+            }
+        } else {
+            m.canonicalize_infalliable()
+        }
+    }
+
+    /// Returns the motor corresponding to the jumble offset, or `None` if there
+    /// is no jumble offset.
+    pub fn jumble_offset_motor(&self, axis_vectors: &NdEuclidAxisVectors) -> Option<Motor> {
+        self.jumble_angle.map(|angle| {
+            // negate angle for clockwise
+            Motor::from_angle_around_3d_vector(&axis_vectors.vectors_by_id[self.primary], -angle)
+        })
     }
 }
 

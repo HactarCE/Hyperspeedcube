@@ -441,14 +441,15 @@ impl PuzzleState for ProductPuzzleState {
     where
         Self: Sized,
     {
-        let (axis, element, jumble_offset) = self
+        let resolved = self
             .twists
             .resolve_twist(twist)
             .map_err(|_| TwistError::Unknown)?;
         let attitude_delta = Attitude {
-            element,
-            jumble_offset: jumble_offset.clone().map(|(m, _)| m),
+            element: resolved.group_elem,
+            jumble_offset: resolved.jumble_offset_motor(&self.twists.axis_vectors),
         };
+        let axis = resolved.primary;
 
         let layer_mask = twist.layers.to_layer_mask(self.ty.axis_layers[axis]);
         let pieces_affected = self.compute_grip(axis, &layer_mask);
@@ -463,7 +464,7 @@ impl PuzzleState for ProductPuzzleState {
 
         let (_, axis_orbit) = self.twists.axis_undeorbiters[axis];
         if let Some(axis_jumble_states) = &mut ret.axis_jumble_states
-            && let Some((_, angle_delta)) = jumble_offset
+            && let Some(angle_delta) = resolved.jumble_angle
             && let Some(jumble_data) = &self.twists.axis_orbits[axis_orbit].jumble_data
         {
             for layer in &layer_mask {
