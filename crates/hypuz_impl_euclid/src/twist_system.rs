@@ -98,6 +98,8 @@ impl SymmetricTwistSystemComponent {
 
     /// Resolves a twist to an axis and a group element, with an optional jumble
     /// offset expressed as a motor and an angle.
+    ///
+    /// The layer mask is ignored.
     pub fn resolve_twist(&self, twist: &Move) -> Result<ResolvedTwistTransform, TwistError> {
         Ok(self
             .resolve_twist_transform(&twist.transform)?
@@ -134,68 +136,82 @@ impl SymmetricTwistSystemComponent {
         &self,
         transform: &Transform,
     ) -> Result<ResolvedTwistTransform, TwistError> {
-        let Some(axis) = self.axes.names.lookup(&transform.family) else {
-            if let Some((primary_axis_str, rest)) = self.split_twist_family_str(&transform.family)
-                && let Some(primary) = self.axes.names.lookup(primary_axis_str)
-            {
-                // 3D jumbling notation
-                let (_, axis_orbit) = self.axis_undeorbiters[primary];
-                if let Some(jumble_data) = &self.axis_orbits[axis_orbit].jumble_data
-                    && let Ok(jumble_suffix) = rest.parse()
-                    && let Some(jumble_angle) = jumble_data.suffix_to_angle(jumble_suffix)
+        if let Some(axis) = self.axes.names.lookup(&transform.family) {
+            if let Some(transform_constraints) = &transform.constraints {
+                // Constraint notation
+                return self.resolve_constraint_twist(axis, transform_constraints);
+            } else {
+                if let Some(unit_twist) =
+                    self.resolve_stabilizer_twist_transform(&StabilizerFamily {
+                        primary: axis,
+                        secondary: NamedPointSet::EMPTY,
+                    })
                 {
+                    // 3D stabilizer notation
                     return Ok(ResolvedTwistTransform {
-                        primary,
+                        primary: axis,
                         secondary: Some(NamedPointSet::EMPTY),
-                        group_elem: GroupElementId::IDENTITY,
-                        jumble_angle: Some(jumble_angle),
-                        preferred_rot_dir: RotDir::Cw,
-                    });
-                }
-
-                // 4D stabilizer notation
-                if let Some(secondary) = self.parse_named_point_set(rest)
-                    && let Some(unit_twist) =
-                        self.resolve_stabilizer_twist_transform(&StabilizerFamily {
-                            primary,
-                            secondary: secondary.clone(),
-                        })
-                {
-                    return Ok(ResolvedTwistTransform {
-                        primary,
-                        secondary: Some(secondary),
                         group_elem: unit_twist.element,
                         jumble_angle: None,
                         preferred_rot_dir: RotDir::Cw,
                     });
+                } else {
+                    // Probably underconstrained; try to resolve anyway so that
+                    // the error message says the coset size
+                    return self
+                        .resolve_constraint_twist(axis, &notation::ConstraintSet::default());
                 }
             }
+        }
 
+        let Some((primary_axis_str, rest)) = self.split_twist_family_str(&transform.family) else {
             return Err(TwistError::UnknownAxis(transform.family.clone()));
         };
 
-        if transform.constraints.is_none()
+        let Some(primary) = self.axes.names.lookup(primary_axis_str) else {
+            return Err(TwistError::UnknownAxis(primary_axis_str.into()));
+        };
+
+        // 3D jumbling notation
+        let (_, axis_orbit) = self.axis_undeorbiters[primary];
+        if let Some(jumble_data) = &self.axis_orbits[axis_orbit].jumble_data
+            && let Ok(jumble_suffix) = rest.parse()
+            && let Some(jumble_angle) = jumble_data.suffix_to_angle(jumble_suffix)
+        {
+            return Ok(ResolvedTwistTransform {
+                primary,
+                secondary: Some(NamedPointSet::EMPTY),
+                group_elem: GroupElementId::IDENTITY,
+                jumble_angle: Some(jumble_angle),
+                preferred_rot_dir: RotDir::Cw,
+            });
+        }
+
+        // 4D stabilizer notation
+        if let Some(secondary) = self.parse_named_point_set(rest)
             && let Some(unit_twist) = self.resolve_stabilizer_twist_transform(&StabilizerFamily {
-                primary: axis,
-                secondary: NamedPointSet::EMPTY,
+                primary,
+                secondary: secondary.clone(),
             })
         {
-            // 3D stabilizer notation
             return Ok(ResolvedTwistTransform {
-                primary: axis,
-                secondary: Some(NamedPointSet::EMPTY),
+                primary,
+                secondary: Some(secondary),
                 group_elem: unit_twist.element,
                 jumble_angle: None,
                 preferred_rot_dir: RotDir::Cw,
             });
         }
 
-        let constraint_set = self.constraints_from_notation(
-            transform
-                .constraints
-                .as_ref()
-                .unwrap_or(&hypuz_notation::ConstraintSet::default()),
-        )?;
+        Err(TwistError::UnableToParseTail(rest.into()))
+    }
+
+    fn resolve_constraint_twist(
+        &self,
+        axis: Axis,
+        notation_constraint_set: &hypuz_notation::ConstraintSet,
+    ) -> Result<ResolvedTwistTransform, TwistError> {
+        let constraint_set = self.constraints_from_notation(notation_constraint_set)?;
 
         let (conjugating_element, orbit_index) = self.axis_undeorbiters[axis];
         let mut subgroup_solver_guard = self.axis_orbits[orbit_index].subgroup_solver.lock();
@@ -682,10 +698,12 @@ impl UniqueMinimalClockwiseGenerator {
 
 #[derive(thiserror::Error, Debug, Clone)]
 pub enum TwistError {
-    #[error("unknown axis: {0:?}")]
+    #[error("unknown axis {0:?}")]
     UnknownAxis(Str),
-    #[error("unknown named point: {0:?}")]
+    #[error("unknown named point {0:?}")]
     UnknownNamedPoint(Str),
+    #[error("unable to resolve tail {0:?}")]
+    UnableToParseTail(Str),
     #[error("unsatisfiable constraints")]
     UnsatisfiableConstraints,
     #[error("constraints require reflection")]

@@ -39,7 +39,7 @@ impl PuzzleState for ProductPuzzleState {
         let resolved = self
             .twists
             .resolve_twist(twist)
-            .map_err(|_| TwistError::Unknown)?;
+            .map_err(|e| TwistError::UnknownWithReason(twist.clone(), e.to_string()))?;
         let attitude_delta = Attitude {
             element: resolved.group_elem,
             jumble_offset: resolved.jumble_offset_motor(&self.twists.axis_vectors),

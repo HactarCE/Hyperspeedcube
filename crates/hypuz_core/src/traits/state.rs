@@ -108,8 +108,10 @@ impl_dyn_clone!(for BoxDynPuzzleState);
 pub enum TwistError {
     #[error("internal error")]
     Internal,
-    #[error("unknown twist")]
-    Unknown,
+    #[error("unknown move \"{0}\"")]
+    Unknown(Move),
+    #[error("unknown move \"{0}\": {1}")]
+    UnknownWithReason(Move, String),
     #[error("twist is blocked by {} pieces", .0.len())]
     Blocked(Vec<Piece>),
     #[error("twist does not land on a jumble stop of layer {0}")]

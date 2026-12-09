@@ -49,15 +49,15 @@ impl PuzzleState for PlaceholderPuzzleState {
         self.clone().into()
     }
 
-    fn do_twist(&self, _twist: &Move) -> Result<Self, TwistError>
+    fn do_twist(&self, twist: &Move) -> Result<Self, TwistError>
     where
         Self: Sized,
     {
-        Err(TwistError::Unknown)
+        Err(TwistError::Unknown(twist.clone()))
     }
 
-    fn do_twist_dyn(&self, _twist: &Move) -> Result<BoxDynPuzzleState, TwistError> {
-        Err(TwistError::Unknown)
+    fn do_twist_dyn(&self, twist: &Move) -> Result<BoxDynPuzzleState, TwistError> {
+        Err(TwistError::Unknown(twist.clone()))
     }
 
     fn is_solved(&self) -> bool {
