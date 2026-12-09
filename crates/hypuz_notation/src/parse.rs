@@ -260,7 +260,7 @@ fn group_kind<'src>() -> impl NotationParser<'src, GroupKind> {
 }
 
 fn layer_prefix<'src>() -> impl NotationParser<'src, LayerPrefix> {
-    let signed_layer_range = choice((
+    let layer_set_element = choice((
         signed_layer_range().map(|(i, j)| LayerSetElement::Range([i, j])),
         unsigned_layer_range()
             .contextual()
@@ -282,7 +282,7 @@ fn layer_prefix<'src>() -> impl NotationParser<'src, LayerPrefix> {
         .configure(|_, ctx: &Features| ctx.layers.inverted_layers);
 
     let layer_prefix_contents = choice((
-        signed_layer_range.map(LayerPrefixContents::Set),
+        layer_set_element.map(LayerPrefixContents::Set),
         unsigned_layer_range().map(|(i, j)| LayerPrefixContents::Range([i, j])),
         uint().map(LayerPrefixContents::Single),
     ));

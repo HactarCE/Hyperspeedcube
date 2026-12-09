@@ -861,6 +861,34 @@ impl LayerPrefixContents {
         Some(Self::from_ranges(self.to_ranges(layers_info))).filter(|contents| !contents.is_empty())
     }
 
+    /// Simplifies the layer prefix without any knowledge of the layers info.
+    ///
+    /// This collapses a set containing a single element to that single element.
+    pub fn simplify_naive(self) -> Self {
+        if let LayerPrefixContents::Set(layer_set) = &self
+            && let [elem] = &*layer_set.elements
+        {
+            if let LayerSetElement::Single(signed_layer) = elem
+                && let Some(l) = signed_layer.to_unsigned()
+            {
+                return Self::Single(l);
+            }
+
+            if let LayerSetElement::Range([signed_layer1, signed_layer2]) = elem
+                && let Some(l1) = signed_layer1.to_unsigned()
+                && let Some(l2) = signed_layer2.to_unsigned()
+            {
+                if l1 == l2 {
+                    return Self::Single(l1);
+                } else {
+                    return Self::Range(LayerRange::new(l1, l2));
+                }
+            }
+        }
+
+        self.clone()
+    }
+
     /// Returns whether the layer prefix is an empty set `{}`.
     ///
     /// This is different from an empty layer prefix, which typically represents
