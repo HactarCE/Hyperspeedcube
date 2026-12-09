@@ -7,7 +7,7 @@
 //! use sha2::Digest;
 //!
 //! // Globals shared by client & server
-//! let tsa = timecheck::tsa::Tsa::FREETSA; // to verify end times
+//! let tsas = timecheck::tsa::TsaSet::DEFAULT; // to verify end times
 //! let allowed_clock_drift = chrono::TimeDelta::seconds(5); // drift between TSA and game client
 //! # fn play_game() -> String { "Hello, world!".to_string() }
 //!
@@ -17,7 +17,7 @@
 //! // Sign digest at end of run
 //! let digest = sha2::Sha256::digest(gameplay_log.as_bytes());
 //! let time_immediately_before_ending_run = Utc::now().trunc_subsecs(0) - allowed_clock_drift;
-//! let signature = tsa.timestamp(&digest)?;
+//! let signature = tsas.timestamp(&digest)?;
 //! let time_immediately_after_ending_run = Utc::now().trunc_subsecs(0) + allowed_clock_drift;
 //! // Save `gameplay_log`, and `signature` in the log file
 //!
@@ -26,7 +26,7 @@
 //! // SERVER SIDE:
 //!
 //! // Verify end time
-//! tsa.verify(&digest, &signature)?;
+//! tsas.verify(&digest, &signature)?;
 //! let verified_end_time = signature.timestamp()?;
 //! println!("{time_immediately_before_ending_run}..{time_immediately_after_ending_run}");
 //! println!("{verified_end_time}");
@@ -34,7 +34,7 @@
 //!     (time_immediately_before_ending_run..=time_immediately_after_ending_run)
 //!         .contains(&verified_end_time)
 //! );
-//! # Ok::<(), timecheck::tsa::TsaError>(())
+//! # timecheck::tsa::TsaSetResult::<()>::Ok(())
 //! ```
 
 use std::borrow::Cow;
@@ -47,8 +47,43 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tsp_http_client::TimeStampResponse;
 
-#[expect(missing_docs)]
-pub type Result<T, E = TsaError> = std::result::Result<T, E>;
+/// Result type returned by [`Tsa`] operations.
+pub type TsaResult<T, E = TsaError> = std::result::Result<T, E>;
+
+/// Result type returned by [`TsaSet`] operations.
+pub type TsaSetResult<T, E = AllTsaErrors> = std::result::Result<T, E>;
+
+/// Error for each time stamp authority attempted.
+///
+/// The list is empty if were no time stamp authorities were specified.
+#[derive(Debug)]
+pub struct AllTsaErrors(pub Vec<(Cow<'static, str>, TsaError)>);
+impl Error for AllTsaErrors {}
+impl fmt::Display for AllTsaErrors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_empty() {
+            write!(f, "no time stamp authorities")
+        } else if let [(_, e)] = &*self.0 {
+            write!(f, "{e}")
+        } else {
+            write!(f, "all time stamp authorities failed: [")?;
+            let mut first = true;
+            for (domain, e) in &self.0 {
+                if !std::mem::take(&mut first) {
+                    write!(f, "; ")?;
+                }
+                write!(f, "{domain}: {e}")?;
+            }
+            write!(f, "]")?;
+            Ok(())
+        }
+    }
+}
+impl<T: Into<TsaError>> From<T> for AllTsaErrors {
+    fn from(value: T) -> Self {
+        Self(vec![("".into(), value.into())])
+    }
+}
 
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
@@ -75,6 +110,7 @@ impl From<Box<dyn Error>> for TsaError {
 }
 
 /// Timestamp authority.
+#[derive(Debug, Clone)]
 pub struct Tsa {
     /// Base URL
     pub base_url: Cow<'static, str>,
@@ -88,11 +124,65 @@ impl Tsa {
         base_url: Cow::Borrowed("https://www.freetsa.org/tsr"),
         pem: Cow::Borrowed(include_str!("../certs/freetsa/cacert.pem")),
     };
+
+    /// [DigiCert Time Stamping Service](https://www.digicert.com/timestamping)
+    pub const DIGICERT: Self = Self {
+        base_url: Cow::Borrowed("http://timestamp.digicert.com"),
+        pem: Cow::Borrowed(include_str!("../certs/digicert/cacert.pem")),
+    };
+}
+
+/// List of time stamp authorities.
+pub struct TsaSet<'a>(pub Cow<'a, [Tsa]>);
+
+impl TsaSet<'_> {
+    #[expect(clippy::doc_markdown)]
+    /// Default time stamp authorities.
+    ///
+    /// This tries the following time stamp authorities, in order:
+    ///
+    /// - FreeTSA
+    /// - DigiCert
+    pub const DEFAULT: Self = Self(Cow::Borrowed(&[Tsa::FREETSA, Tsa::DIGICERT]));
+
+    /// Signs the digest using the first authority that responds successfully.
+    ///
+    /// `digest` must be a SHA-224, SHA-256, SHA-384, or SHA-512 hash.
+    ///
+    /// **This method blocks while waiting on network requests.**
+    pub fn timestamp(&self, digest: &[u8]) -> TsaSetResult<Signature> {
+        let mut errors = vec![];
+        for tsa in &*self.0 {
+            match tsa.timestamp(digest) {
+                Ok(signature) => return Ok(signature),
+                Err(e) => errors.push((tsa.base_url.clone(), e)),
+            }
+        }
+        Err(AllTsaErrors(errors))
+    }
+
+    /// Verifies the digest using each authority in turn, succeeding if any
+    /// authority accepts the signature.
+    ///
+    /// Returns the base URL of the time stamp authority that accepted the
+    /// signature.
+    ///
+    /// **This method blocks while waiting on external processes.**
+    pub fn verify(&self, expected_digest: &[u8], response: &Signature) -> TsaSetResult<&str> {
+        let mut errors = vec![];
+        for tsa in &*self.0 {
+            match tsa.verify(expected_digest, response) {
+                Ok(()) => return Ok(&*tsa.base_url),
+                Err(e) => errors.push((tsa.base_url.clone(), e)),
+            }
+        }
+        Err(AllTsaErrors(errors))
+    }
 }
 
 /// Signature from a Time Stamp Authority.
 ///
-/// Use [`Tsa::verify()`] to verify the claim.
+/// Use [`Tsa::verify()`] or [`TsaSet::verify()`] to verify the claim.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 #[serde(transparent)]
 pub struct Signature(#[serde(with = "hex::serde")] Vec<u8>);
@@ -113,7 +203,7 @@ impl FromStr for Signature {
 
 impl Signature {
     /// Returns the timestamp claimed by the signature.
-    pub fn timestamp(&self) -> Result<DateTime<Utc>> {
+    pub fn timestamp(&self) -> TsaResult<DateTime<Utc>> {
         Ok(TimeStampResponse::new(self.0.clone()).datetime()?)
     }
 }
@@ -124,7 +214,7 @@ impl Tsa {
     /// `digest` must be a SHA-224, SHA-256, SHA-384, or SHA-512 hash.
     ///
     /// **This method blocks while waiting on a network request.**
-    pub fn timestamp(&self, digest: &[u8]) -> Result<Signature> {
+    pub fn timestamp(&self, digest: &[u8]) -> TsaResult<Signature> {
         let response =
             tsp_http_client::request_timestamp_for_digest(&self.base_url, &hex::encode(digest))?;
         Ok(Signature(response.as_der_encoded().to_vec()))
@@ -134,7 +224,7 @@ impl Tsa {
     /// whether it is valid.
     ///
     /// **This method blocks while waiting on an external process.**
-    pub fn verify(&self, expected_digest: &[u8], response: &Signature) -> Result<()> {
+    pub fn verify(&self, expected_digest: &[u8], response: &Signature) -> TsaResult<()> {
         let tsr_file_path = NamedTempFile::new()?;
         let pem_file_path = NamedTempFile::new()?;
         std::fs::write(&tsr_file_path, &response.0)?;
@@ -170,24 +260,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_freetsa() -> Result<()> {
-        test_tsa_with_config(Tsa::FREETSA)
+    fn test_default_tsas() -> TsaSetResult<()> {
+        test_tsa_set_with_config(TsaSet::DEFAULT)
     }
 
-    fn test_tsa_with_config(tsa: Tsa) -> Result<()> {
+    #[test]
+    fn test_fallback_tsa() -> TsaSetResult<()> {
+        const FALLBACK: TsaSet<'_> = TsaSet(Cow::Borrowed(&[
+            Tsa {
+                base_url: Cow::Borrowed("http://127.0.0.1:1/"),
+                pem: Cow::Borrowed(""),
+            },
+            Tsa::DIGICERT,
+        ]));
+        test_tsa_set_with_config(FALLBACK)
+    }
+
+    fn test_tsa_set_with_config(tsas: TsaSet<'_>) -> TsaSetResult<()> {
         let data = "Hello, world!";
         let digest = sha2::Sha256::digest(data.as_bytes());
         let timestamp = Utc::now();
-        let signature = tsa.timestamp(&digest)?;
+        let signature = tsas.timestamp(&digest)?;
 
         // Verify (allow up to 5 min of clock deviation)
-        tsa.verify(&digest, &signature).unwrap();
+        tsas.verify(&digest, &signature).unwrap();
         assert!((signature.timestamp()? - timestamp).abs() < TimeDelta::minutes(5));
 
         // Mismatched digest
         let other_data = "Goodbye, world";
         let other_digest = sha2::Sha256::digest(other_data.as_bytes());
-        tsa.verify(&other_digest, &signature).unwrap_err();
+        tsas.verify(&other_digest, &signature).unwrap_err();
 
         Ok(())
     }

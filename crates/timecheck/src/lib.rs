@@ -26,7 +26,7 @@
 //!
 //! // Globals shared by client & server
 //! let drand = timecheck::drand::Drand::default(); // to verify start times
-//! let tsa = timecheck::tsa::Tsa::FREETSA; // to verify end times
+//! let tsas = timecheck::tsa::TsaSet::DEFAULT; // to verify end times
 //! # fn play_game_with_seed(seed: &[u8]) -> String { "Hello, world!".to_string() }
 //!
 //! // CLIENT SIDE:
@@ -37,7 +37,7 @@
 //! let gameplay_log = play_game_with_seed(&round.signature);
 //! // Sign digest at end of run
 //! let digest = sha2::Sha256::digest(gameplay_log.as_bytes());
-//! let signature = tsa.timestamp(&digest)?;
+//! let signature = tsas.timestamp(&digest)?;
 //! // Save `seed`, `gameplay_log`, and `signature` in the log file
 //!
 //! ////////////////////
@@ -50,7 +50,7 @@
 //! println!("run started between {:?} and {:?}", time_range.start, time_range.end);
 //!
 //! // Verify end time
-//! tsa.verify(&digest, &signature)?;
+//! tsas.verify(&digest, &signature)?;
 //! let end_time = signature.timestamp()?;
 //! println!("run ended at {:?}", end_time);
 //! # Ok::<(), timecheck::Error>(())
@@ -73,10 +73,15 @@ pub enum Error {
     Drand(#[from] drand::DrandError),
     #[cfg(feature = "tsa")]
     #[error("{0}")]
-    Tsa(#[from] tsa::TsaError),
+    Tsa(tsa::AllTsaErrors),
 
     #[error("{0}")]
     Other(String),
+}
+impl<T: Into<tsa::AllTsaErrors>> From<T> for Error {
+    fn from(value: T) -> Self {
+        Self::Tsa(value.into())
+    }
 }
 
 /// Indicates successful verification.

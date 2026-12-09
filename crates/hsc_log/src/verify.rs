@@ -8,7 +8,7 @@ use smallvec::{SmallVec, smallvec};
 
 use super::*;
 
-const TSA: timecheck::tsa::Tsa = timecheck::tsa::Tsa::FREETSA;
+const TSA_SET: timecheck::tsa::TsaSet<'_> = timecheck::tsa::TsaSet::DEFAULT;
 
 /// Which properties of a solve to verify.
 #[derive(Serialize, Deserialize, Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
@@ -51,8 +51,8 @@ impl VerificationOptions {
 ///
 /// **This function blocks while waiting for a response from the Time Stamp
 /// Authority.**
-pub fn timestamp(digest: &[u8]) -> timecheck::tsa::Result<String> {
-    Ok(TSA.timestamp(digest)?.to_string())
+pub fn timestamp(digest: &[u8]) -> timecheck::tsa::TsaSetResult<String> {
+    Ok(TSA_SET.timestamp(digest)?.to_string())
 }
 
 /// Verifies a log file.
@@ -257,29 +257,31 @@ pub fn verify(
 
         #[expect(deprecated)] // old digest methods
         let completion = if options.verify_completion_timestamp {
-            let timestamp_result = if let Some(signature) = &solve.tsa_signature_v3 {
-                timecheck::tsa::Signature::from_str(signature)
-                    .map_err(|e| timecheck::tsa::TsaError::Other(e.into()))
-                    .and_then(|sig| {
-                        let expected_digest = solve.digest_v3();
-                        TSA.verify(&expected_digest, &sig)?;
-                        sig.timestamp()
-                    })
-            } else if solve.tsa_signature_v2.is_some() {
-                Err(timecheck::tsa::TsaError::Other(
-                    "tsa_signature_v2 is insecure and cannot be verified".into(),
-                ))
-            } else if let Some(signature) = &solve.tsa_signature_v1 {
-                timecheck::tsa::Signature::from_str(signature)
-                    .map_err(|e| timecheck::tsa::TsaError::Other(e.into()))
-                    .and_then(|sig| {
-                        let expected_digest = solve.digest_v1();
-                        TSA.verify(&expected_digest, &sig)?;
-                        sig.timestamp()
-                    })
-            } else {
-                Err(timecheck::tsa::TsaError::Other("no signature".into()))
-            };
+            let timestamp_result: timecheck::tsa::TsaSetResult<_> =
+                if let Some(signature) = &solve.tsa_signature_v3 {
+                    timecheck::tsa::Signature::from_str(signature)
+                        .map_err(|e| timecheck::tsa::TsaError::Other(e.into()).into())
+                        .and_then(|sig| {
+                            let expected_digest = solve.digest_v3();
+                            TSA_SET.verify(&expected_digest, &sig)?;
+                            Ok(sig.timestamp()?)
+                        })
+                } else if solve.tsa_signature_v2.is_some() {
+                    Err(timecheck::tsa::TsaError::Other(
+                        "tsa_signature_v2 is insecure and cannot be verified".into(),
+                    )
+                    .into())
+                } else if let Some(signature) = &solve.tsa_signature_v1 {
+                    timecheck::tsa::Signature::from_str(signature)
+                        .map_err(|e| timecheck::tsa::TsaError::Other(e.into()).into())
+                        .and_then(|sig| {
+                            let expected_digest = solve.digest_v1();
+                            TSA_SET.verify(&expected_digest, &sig)?;
+                            Ok(sig.timestamp()?)
+                        })
+                } else {
+                    Err(timecheck::tsa::TsaError::Other("no signature".into()).into())
+                };
             match timestamp_result {
                 Ok(timestamp) => Some(timestamp),
                 Err(e) => {
