@@ -7,6 +7,7 @@ use std::fmt;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::time::Duration;
 
 use eyre::{Context, OptionExt, Result, bail, eyre};
 use itertools::Itertools;
@@ -131,12 +132,14 @@ impl Catalog {
 
     /// Fetches or creates the cache entry for a request.
     ///
-    /// `depth` is the number of nested builds that led to this request.
-    ///
     /// Returns a request, which can be cloned to create additional handles to
     /// the same request, and an optional callback. If the callback is present,
     /// then it should be invoked by the caller either on the same thread or on
     /// a new thread.
+    ///
+    /// `depth` is the number of nested builds that led to this request.
+    ///
+    /// The ID of the returned request is the canonicalized form of `id`.
     fn new_request<T: CatalogObject>(
         &self,
         id: &CatalogId,
@@ -149,14 +152,18 @@ impl Catalog {
 
         // Make sure the generator exists before creating a cache entry
         let generator = match subcatalog.try_get_generator(&id.base) {
-            Ok(g) => Arc::clone(g),
-            Err(e) => return (Request::new_error(id, e), None),
+            Ok(g) => MaybeFallbackGenerator::NotFallback(Arc::clone(g)),
+            Err(e) => match &subcatalog.fallback_generator {
+                Some(g) => MaybeFallbackGenerator::Fallback(Arc::clone(&g)),
+                None => return (Request::new_error(id, e), None),
+            },
         };
 
         // Validate parameters to avoid cache entries for obvious errors
-        if let Err(e) = generator.validate(id) {
-            return (Request::new_error(id, e), None);
-        }
+        let id = match generator.validate_and_canonicalize(self, id.clone()) {
+            Ok(i) => i,
+            Err(e) => return (Request::new_error(id, e), None),
+        };
 
         let (request, this_thread_must_build) =
             subcatalog.request_cache_entry(self, id.clone(), depth);
@@ -172,24 +179,7 @@ impl Catalog {
 
             let make_result = move |build_ctx: &BuildCtx| {
                 // Generate
-                let canonicalized_id = generator.canonicalize(build_ctx.id().clone());
-                let mut result = if canonicalized_id != *build_ctx.id() {
-                    build_ctx
-                        .build_blocking(&canonicalized_id)
-                        .map_err(|e| build_ctx.error(e))
-                } else {
-                    build_ctx.push_task(format!(
-                        "generating {} `{}`",
-                        T::catalog_type_name(),
-                        build_ctx.id(),
-                    ));
-                    // Call `build_ctx.error()` before `pop_task()` so it
-                    // captures the whole task stack.
-                    let result =
-                        (generator.generate)(build_ctx.clone()).map_err(|e| build_ctx.error(e));
-                    build_ctx.pop_task();
-                    result
-                };
+                let mut result = generator.generate(build_ctx);
 
                 // Run hooks
                 if let Ok(obj) = &mut result
@@ -226,11 +216,33 @@ impl Catalog {
 
                 // Always store a result, even a panic, so that waiters are
                 // notified.
-                build_ctx.store_result(result.map_err(Arc::new));
+                build_ctx.store_result(result);
             }) as Box<dyn 'static + Send + FnOnce()>
         });
 
         (request, call_if_new)
+    }
+
+    /// Validates and canonicalizes an ID.
+    ///
+    /// Returns an error if there is no such generator or if the ID is invalid.
+    pub fn validate_and_canonicalize_id<T: CatalogObject>(
+        &self,
+        id: CatalogId,
+    ) -> Result<CatalogId> {
+        let Some(subcatalog) = self.get_subcatalog::<T>() else {
+            bail!("{} catalog is empty", T::catalog_type_name());
+        };
+
+        let generator = match subcatalog.try_get_generator(&id.base) {
+            Ok(g) => MaybeFallbackGenerator::NotFallback(Arc::clone(g)),
+            Err(e) => match &subcatalog.fallback_generator {
+                Some(g) => MaybeFallbackGenerator::Fallback(Arc::clone(&g)),
+                None => return Err(e),
+            },
+        };
+
+        generator.validate_and_canonicalize(self, id)
     }
 }
 

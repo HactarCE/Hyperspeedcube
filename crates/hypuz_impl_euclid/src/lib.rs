@@ -206,8 +206,15 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
         subset_params: vec![],
         validation: GeneratorParamValidation { allow_empty: false },
         generate: Box::new(|build_ctx| {
-            build_ctx
-                .build_list_blocking::<PuzzleProduct>(&build_ctx.id().args()[0])?
+            let factors =
+                build_ctx.build_list_blocking::<PuzzleProduct>(&build_ctx.id().args()[0])?;
+            let computed_id = product_id(factors.iter().map(|f| f.id()));
+            if computed_id != *build_ctx.id() {
+                // Redirect so that the result is saved in the cache entry for
+                // the canonical ID.
+                return build_ctx.build_blocking(&computed_id);
+            }
+            factors
                 .into_iter()
                 .try_fold(PuzzleProduct::direct_product_identity(), |a, b| {
                     a.direct_product(&b)

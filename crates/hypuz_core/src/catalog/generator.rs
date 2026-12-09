@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use super::*;
 
 /// How often a build checks for cancellation while waiting for a subrequest.
@@ -112,6 +110,7 @@ impl BuildCtx {
         self.cancel_if_unrequested()?;
 
         let (new_request, call_if_new) = self.catalog().new_request(id, self.depth);
+        let id = new_request.requested_id.clone();
 
         match new_request.inner {
             RequestInner::Precomputed(result) => Ok(result.clone()?),
@@ -127,7 +126,7 @@ impl BuildCtx {
                         if let Some(f) = call_if_new {
                             // Still complete the build in case someone else
                             // requested it after we requested it.
-                            spawn_build_thread::<T>(id, f);
+                            spawn_build_thread::<T>(&id, f);
                         }
                         return Err(e);
                     }
@@ -158,8 +157,8 @@ impl BuildCtx {
                 let result = self
                     .request
                     .catalog
-                    .try_get::<T>(id)
-                    .ok_or_eyre("object is not yet built")?;
+                    .try_get::<T>(&id)
+                    .ok_or_eyre("object is not yet built (should be impossible)")?;
                 Ok(result?)
             }
         }
@@ -192,14 +191,30 @@ impl BuildCtx {
             .collect()
     }
 
+    /// Returns a generator by its ID, if it exists.
+    pub fn get_versioned_generator<T: CatalogObject>(
+        &self,
+        id: &VersionedCatalogWord,
+    ) -> Option<&Arc<Generator<T>>> {
+        self.catalog().get_versioned_generator(id)
+    }
+
+    /// Returns a generator by its ID, if it exists.
+    ///
+    /// When multiple versions exist, the one with the greatest version number
+    /// is returned.
+    pub fn get_generator<T: CatalogObject>(&self, id: &str) -> Option<&Arc<Generator<T>>> {
+        self.catalog().get_generator(id)
+    }
+
     /// Constructs a [`CatalogError`] at the current task.
-    pub(super) fn error(&self, cause: impl Into<CatalogErrorCause>) -> CatalogError {
-        CatalogError {
+    pub(super) fn error(&self, cause: impl Into<CatalogErrorCause>) -> Arc<CatalogError> {
+        Arc::new(CatalogError {
             type_name: self.request.type_name,
             id: self.request.id.clone(),
             task_stack: self.request.state.lock().task_stack.clone(),
             cause: cause.into(),
-        }
+        })
     }
 
     pub(super) fn store_result<T: CatalogObject>(self, result: CatalogResult<T>) {
@@ -254,15 +269,15 @@ pub struct Generator<T> {
     /// Options when validating parameters.
     pub validation: GeneratorParamValidation,
 
-    /// Function to generate metadata for the object from parameters.
+    /// Function to generate an the object from parameters.
     ///
     /// **This may be expensive. Do not call it from UI thread.**
     ///
-    /// Generator parameters and subset can be retrieved from the provided
-    /// [`BuildCtx::id`]. When building an object that supports subsets using
-    /// [`Catalog::build()`] or a similar method, the subset will _always_ be
-    /// included in [`BuildCtx::id`], even if it was omitted when requesting a
-    /// catalog object.
+    /// Inside this callback, generator parameters and subset can be retrieved
+    /// from the provided [`BuildCtx::id`]. When building an object that
+    /// supports subsets using [`Catalog::build()`] or a similar method, the
+    /// subset will _always_ be included in [`BuildCtx::id`], even if it was
+    /// omitted when requesting a catalog object.
     pub generate: GenerateFn<T>,
 }
 
