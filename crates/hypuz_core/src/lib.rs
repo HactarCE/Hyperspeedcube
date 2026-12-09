@@ -9,6 +9,7 @@ pub mod catalog;
 mod components;
 mod lint;
 mod logging;
+mod migration;
 mod names;
 mod notify;
 mod puzzle;
@@ -48,6 +49,7 @@ pub mod prelude {
     pub use crate::catalog::*;
     pub use crate::components::{Component, ComponentList};
     pub use crate::lint::PuzzleLintOutput;
+    pub use crate::migration::{PuzzleMigration, TwistMigrationFn};
     pub use crate::names::{
         AutoNames, BadName, NameSpec, NameSpecBiMap, NameSpecBiMapBuilder, NameSpecMap,
         StringBiMap, StringBiMapBuilder,

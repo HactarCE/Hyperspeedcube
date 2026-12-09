@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 /// Builder for a [`Catalog`].
@@ -120,7 +122,7 @@ impl CatalogBuilder {
 
     /// Constructs the catalog.
     pub fn build(self) -> Result<Catalog> {
-        let catalog_data = self
+        let mut catalog_data = self
             .catalog_data
             .lock()
             .take()
@@ -136,6 +138,21 @@ impl CatalogBuilder {
                 ));
             }
         }
+
+        // Add fallback `PuzzleMigration` that forwards requests to the `Puzzle`
+        // subcatalog.
+        let puzzle_migration_subcatalog = catalog_data.get_subcatalog_mut::<PuzzleMigration>();
+        puzzle_migration_subcatalog.fallback_generator = Some(Arc::new(FallbackGenerator {
+            validate_and_canonicalize_id: Box::new(|cat, id| {
+                cat.validate_and_canonicalize_id::<Puzzle>(id)
+            }),
+            generate: Box::new(|build_ctx| {
+                Ok(Arc::new(PuzzleMigration::new_trivial(
+                    build_ctx.build_blocking::<Puzzle>(build_ctx.id())?,
+                )))
+            }),
+            include_task: false,
+        }));
 
         let mut ret = Catalog(Arc::new(catalog_data));
 

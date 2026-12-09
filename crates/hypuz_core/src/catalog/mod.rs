@@ -42,7 +42,7 @@ pub use request::*;
 pub use subcatalog::*;
 
 use crate::notify::{NotifyWhenDropped, Waiter};
-use crate::{ColorSystem, Logger, Puzzle, TagSet, TwistSystem, Version};
+use crate::{ColorSystem, Logger, Puzzle, PuzzleMigration, TagSet, TwistSystem, Version};
 
 /// Error indicating that the building the object was canceled.
 #[derive(thiserror::Error, Debug, Default, Copy, Clone, PartialEq, Eq)]

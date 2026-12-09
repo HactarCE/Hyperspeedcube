@@ -49,3 +49,13 @@ impl CatalogObject for PuzzleListEntry {
         &self.id
     }
 }
+
+impl CatalogObject for PuzzleMigration {
+    fn catalog_type_name() -> &'static str {
+        "migrated puzzle"
+    }
+
+    fn id(&self) -> &CatalogId {
+        &self.original_id
+    }
+}
