@@ -56,7 +56,7 @@ static CATALOG: LazyLock<Arc<Mutex<Catalog>>> =
 ///
 /// This is unsuitable for use in interactive applications because it cannot be
 /// reloaded. Prefer [`load_global_catalog()`] + [`catalog()`].
-pub static TEST_CATALOG: LazyLock<Catalog> = LazyLock::new(build_global_catalog);
+pub static TEST_CATALOG: LazyLock<Catalog> = LazyLock::new(|| build_standard_catalog(false));
 
 /// Returns the global catalog.
 pub fn catalog() -> Catalog {
@@ -65,43 +65,49 @@ pub fn catalog() -> Catalog {
 
 /// Reloads all puzzle backends into the global catalog and clears the cache.
 pub fn load_global_catalog() {
-    let new_catalog = build_global_catalog();
+    let new_catalog = build_standard_catalog(true);
     *CATALOG.lock() = new_catalog;
 }
 
+/// Constructs a new catalog with all puzzle backends.
 #[must_use]
-fn build_global_catalog() -> Catalog {
+pub fn build_standard_catalog(capture_hps_output: bool) -> Catalog {
     let catalog_builder = CatalogBuilder::default();
-    load_catalog(&catalog_builder).expect("error loading catalog");
+    load_standard_catalog(&catalog_builder, capture_hps_output).expect("error loading catalog");
     catalog_builder.build().expect("error building catalog")
 }
 
-/// Loads all puzzle backends into a catalog.
-pub fn load_catalog(catalog: &CatalogBuilder) -> eyre::Result<()> {
+/// Loads all puzzle backends into a catalog builder.
+pub fn load_standard_catalog(
+    catalog: &CatalogBuilder,
+    capture_hps_output: bool,
+) -> eyre::Result<()> {
     let mut rt = hyperpuzzlescript::Runtime::new();
 
-    let logger = catalog.logger()?;
-    rt.on_print = Box::new(move |filename, msg| {
-        logger.log(LogLine {
-            level: Level::Info,
-            filename: filename.map(str::to_owned),
-            msg,
-            full: None,
+    if capture_hps_output {
+        let logger = catalog.logger()?;
+        rt.on_print = Box::new(move |filename, msg| {
+            logger.log(LogLine {
+                level: Level::Info,
+                filename: filename.map(str::to_owned),
+                msg,
+                full: None,
+            });
         });
-    });
 
-    let logger = catalog.logger()?;
-    rt.on_diagnostic = Box::new(move |modules, diagnostic| {
-        logger.log(LogLine {
-            level: match diagnostic.msg {
-                hyperpuzzlescript::Diagnostic::Error(_) => Level::Error,
-                hyperpuzzlescript::Diagnostic::Warning(_) => Level::Warn,
-            },
-            filename: modules.get_path(diagnostic.span.context).map(str::to_owned),
-            msg: diagnostic.msg.to_string(),
-            full: Some(diagnostic.formatted(modules)),
+        let logger = catalog.logger()?;
+        rt.on_diagnostic = Box::new(move |modules, diagnostic| {
+            logger.log(LogLine {
+                level: match diagnostic.msg {
+                    hyperpuzzlescript::Diagnostic::Error(_) => Level::Error,
+                    hyperpuzzlescript::Diagnostic::Warning(_) => Level::Warn,
+                },
+                filename: modules.get_path(diagnostic.span.context).map(str::to_owned),
+                msg: diagnostic.msg.to_string(),
+                full: Some(diagnostic.formatted(modules)),
+            });
         });
-    });
+    }
 
     let (eval_tx, eval_rx) = hyperpuzzlescript::EvalRequestTx::new();
 

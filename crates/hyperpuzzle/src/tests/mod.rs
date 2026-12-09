@@ -11,7 +11,7 @@ mod verification;
 fn load_new_catalog() -> Catalog {
     let mut catalog = CatalogBuilder::new();
     time_it("Loading all puzzles", || {
-        crate::load_catalog(&mut catalog).expect("error loading catalog");
+        crate::load_standard_catalog(&mut catalog, false).expect("error loading catalog");
         catalog.build().expect("error building catalog")
     })
     .0

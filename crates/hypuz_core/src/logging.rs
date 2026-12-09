@@ -72,7 +72,7 @@ impl Logger {
 }
 
 /// Log line emitted by a puzzle backend.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogLine {
     /// Log level.
     pub level: Level,
