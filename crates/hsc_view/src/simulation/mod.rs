@@ -1058,16 +1058,16 @@ impl PuzzleSimulation {
     }
     /// Loads a log file from a string.
     pub fn deserialize(
-        puzzle: &Arc<Puzzle>,
+        puzzle_migration: &PuzzleMigration,
         solve: &hsc_log::Solve,
     ) -> Result<Self, PuzzleSimLoadError> {
-        Self::deserialize_cancelable(puzzle, solve, &CancelFlag::new())
+        Self::deserialize_cancelable(puzzle_migration, solve, &CancelFlag::new())
     }
     /// Loads a log file from a string.
     ///
     /// Stops loading if the cancel flag is set.
     pub fn deserialize_cancelable(
-        puzzle: &Arc<Puzzle>,
+        puzzle_migration: &PuzzleMigration,
         solve: &hsc_log::Solve,
         cancel_flag: &CancelFlag,
     ) -> Result<Self, PuzzleSimLoadError> {
@@ -1085,7 +1085,8 @@ impl PuzzleSimulation {
 
         log::trace!("Loading file ...");
 
-        let mut ret = Self::new(puzzle);
+        let puzzle = &puzzle_migration.puzzle;
+        let mut ret = Self::new(&puzzle);
 
         let is_replay = replay.unwrap_or(false);
         ret.replay = is_replay.then(Vec::new);
@@ -1125,13 +1126,19 @@ impl PuzzleSimulation {
                     };
                     ret.replay_event(ReplayEvent::DragTwist { time, axis }, true);
                 }
-                LogEvent::Twists(twists_str) => {
+                LogEvent::Twists(twists_string) => {
+                    // Migrate twists from old puzzle versions.
+                    let mut twists_string = twists_string.clone();
+                    for migrate_fn in &puzzle_migration.twist_migrations {
+                        twists_string = migrate_fn(twists_string)?;
+                    }
+
                     match hypuz_notation::parse_notation(
-                        twists_str,
+                        &twists_string,
                         hypuz_notation::Features::MAXIMAL,
                     ) {
                         Ok(node_list) => {
-                            let group = node_list
+                            let group: Vec<_> = node_list
                                 .0
                                 .into_iter()
                                 .map(|node| match node {
@@ -1139,13 +1146,16 @@ impl PuzzleSimulation {
                                     other => Err(PuzzleSimLoadError::UnsupportedNotation(other)),
                                 })
                                 .try_collect()?;
-                            log::trace!("Applying twist group {group:?} from {twists_str:?}");
-                            ret.replay_event(ReplayEvent::Twists(group), true);
+                            log::trace!("Applying twists {group:?} from {twists_string:?}");
+                            for twist in group {
+                                ret.replay_event(ReplayEvent::Twists(smallvec![twist]), true);
+                            }
                         }
                         Err(errors) => {
+                            let errors = errors.iter().join(", ");
                             return Err(PuzzleSimLoadError::ErrorParsingTwistGroup {
-                                twists_str: twists_str.clone(),
-                                errors: errors.iter().join(", "),
+                                twists_string,
+                                errors,
                             });
                         }
                     }
@@ -1265,8 +1275,13 @@ pub enum PuzzleSimLoadError {
     Canceled,
     #[error("unsupported notation {0}")]
     UnsupportedNotation(hypuz_notation::Node),
-    #[error("error parsing twist group {twists_str:?}: {errors}")]
-    ErrorParsingTwistGroup { twists_str: String, errors: String },
+    #[error("error parsing twist group {twists_string:?}: {errors}")]
+    ErrorParsingTwistGroup {
+        twists_string: String,
+        errors: String,
+    },
+    #[error("error migrating twists: {0:#}")]
+    MigrationError(#[from] eyre::Report), // TODO: avoid flattening eyre::Report
 }
 
 #[cfg(test)]

@@ -703,7 +703,7 @@ impl PuzzleWidgetContents {
 #[derive(Debug)]
 struct PuzzleWidgetLoading {
     /// Request to build the puzzle.
-    puzzle_request: Request<Puzzle>,
+    puzzle_request: Request<PuzzleMigration>,
     /// Filename being loaded, if any.
     ///
     /// This might not correspond to an actual file on disk (e.g., "clipboard").
@@ -722,11 +722,10 @@ impl PuzzleWidgetLoading {
             filename: None,
             cancel_flag: Arc::new(CancelFlag::new()), // ignored
             thread_handle: std::thread::spawn(|| {
-                Ok(PuzzleSimulation::new(
-                    &puzzle_request
-                        .get_blocking_weak()
-                        .ok_or(PuzzleSimLoadError::Canceled)??,
-                ))
+                let migration = puzzle_request
+                    .get_blocking_weak()
+                    .ok_or(PuzzleSimLoadError::Canceled)??;
+                Ok(PuzzleSimulation::new(&migration.puzzle))
             }),
         })
     }
@@ -738,11 +737,11 @@ impl PuzzleWidgetLoading {
             filename: Some(filename.to_string()),
             cancel_flag: Arc::clone(&cancel_flag),
             thread_handle: std::thread::spawn(move || {
-                let puzzle = puzzle_request
+                let migration = puzzle_request
                     .get_blocking_weak()
                     .ok_or(PuzzleSimLoadError::Canceled)??;
                 Ok(PuzzleSimulation::deserialize_cancelable(
-                    &puzzle,
+                    &migration,
                     &solve,
                     &cancel_flag,
                 )?)
