@@ -6,13 +6,14 @@ use itertools::Itertools;
 
 use crate::{
     Attitude, IntersectedLayers, JumbleStop, LayerMap, NdEuclidAxisVectors,
-    NdEuclidPuzzleAnimation, SymmetricTwistSystemComponent,
+    NdEuclidPuzzleAnimation, NdEuclidPuzzleGeometry, SymmetricTwistSystemComponent,
 };
 
 /// Instance of a product puzzle with a particular state.
 #[derive(Debug, Clone)]
 pub struct ProductPuzzleState {
     pub(crate) ty: Arc<Puzzle>,
+    pub(crate) geom: Arc<NdEuclidPuzzleGeometry>,
     pub(crate) twists: Arc<SymmetricTwistSystemComponent>,
     pub(crate) piece_points: Arc<PerPiece<Vec<Point>>>,
     pub(crate) layer_maps: Arc<PerAxis<LayerMap>>,
@@ -92,7 +93,30 @@ impl PuzzleState for ProductPuzzleState {
     }
 
     fn is_solved(&self) -> bool {
-        true // TODO
+        let mut color_to_surface_normal =
+            PerColor::<Option<Vector>>::new_with_len(self.ty.colors.len());
+        self.piece_attitudes.iter().all(|(piece, att)| {
+            self.ty.pieces[piece].stickers.iter().all(|&sticker| {
+                let surface = self.geom.sticker_surfaces[sticker];
+                // TODO: compare by hyperplane instead of normal vector.
+                let surface_normal = self.geom.surfaces[surface].hyperplane.normal();
+                // TODO: precompute a table `PerGenerator<PerSurface<Surface>>`
+                //       to make lookup more efficient. nontrivial because a
+                //       `Surface` might not map cleanly to another surface.
+                //       also jumbling lmao.
+                let transformed_surface_normal =
+                    att.motor(&self.twists.group).transform(surface_normal);
+                // TODO: allow multiple surfaces with the same color (numbers
+                //       must match solved state)
+                match &mut color_to_surface_normal[self.ty.stickers[sticker].color] {
+                    Some(existing) => APPROX.eq(&*existing, &transformed_surface_normal),
+                    opt @ None => {
+                        *opt = Some(transformed_surface_normal);
+                        true
+                    }
+                }
+            })
+        })
     }
 
     fn compute_grip(&self, axis: Axis, layers: &LayerMask) -> PerPiece<WhichSide> {

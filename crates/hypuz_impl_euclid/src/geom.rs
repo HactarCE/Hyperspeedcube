@@ -1,12 +1,12 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hypermath::{Float, Hyperplane, Point, RotDir, VectorRef};
+use hypermath::{Float, Point, RotDir, VectorRef};
 use hypuz_core::Component;
 use hypuz_core::prelude::*;
 
-use crate::PuzzleLayerDepths;
 use crate::components::NdEuclidAxisVectors;
+use crate::{PuzzleLayerDepths, SurfaceData};
 
 /// Geometry for an N-dimensional Euclidean puzzle.
 pub struct NdEuclidPuzzleGeometry {
@@ -25,12 +25,12 @@ pub struct NdEuclidPuzzleGeometry {
     /// This is used for recentering the camera.
     pub piece_centroids: PerPiece<Point>,
 
-    /// Facet hyperplanes.
-    pub planes: Vec<Hyperplane>,
-    /// Hyperplane for each sticker, as an index into `hyperplanes`.
+    /// Facet hyperplane surfaces.
+    pub surfaces: PerSurface<SurfaceData>,
+    /// Hyperplane surface for each sticker.
     ///
     /// This is used to compute whether the puzzle is solved.
-    pub sticker_planes: PerSticker<usize>,
+    pub sticker_surfaces: PerSticker<Surface>,
 
     /// Puzzle mesh for rendering.
     pub mesh: Mesh,
@@ -83,8 +83,8 @@ impl NdEuclidPuzzleGeometry {
             piece_vertex_sets: PerPiece::new(),
             piece_centroids: PerPiece::new(),
 
-            planes: vec![],
-            sticker_planes: PerSticker::new(),
+            surfaces: PerSurface::new(),
+            sticker_surfaces: PerSticker::new(),
 
             mesh: Mesh::new_empty(3),
             axis_vectors: Arc::new(NdEuclidAxisVectors::new(3)),
@@ -98,11 +98,6 @@ impl NdEuclidPuzzleGeometry {
     /// Returns the number of dimensions of the space the puzzle inhabits.
     pub fn ndim(&self) -> u8 {
         self.mesh.ndim
-    }
-
-    /// Returns the hyperplane for a sticker.
-    pub fn sticker_plane(&self, sticker: Sticker) -> &Hyperplane {
-        &self.planes[self.sticker_planes[sticker]]
     }
 
     /// Returns the `i`th vertex in [`Self::vertex_coordinates`].

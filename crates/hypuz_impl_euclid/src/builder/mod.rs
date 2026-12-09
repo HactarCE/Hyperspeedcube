@@ -27,9 +27,8 @@ use itertools::Itertools;
 use names::*;
 use rand::RngExt;
 use rand::seq::IndexedRandom;
-use shape::{
-    DisjointUnionColorName, PieceData, PieceFacetData, ProductPuzzleShape, StickerData, SurfaceData,
-};
+pub use shape::SurfaceData;
+use shape::{DisjointUnionColorName, PieceData, PieceFacetData, ProductPuzzleShape, StickerData};
 pub(crate) use twists::TwistSystemProduct;
 pub use vantage_group::VantageGroupBuilder;
 pub use vantage_set::{
@@ -410,15 +409,13 @@ impl PuzzleProduct {
             },
         );
 
-        let (planes, sticker_planes) = shape.build_sticker_planes();
-
         let geom = Arc::new(NdEuclidPuzzleGeometry {
             vertex_coordinates: vec![],
             piece_vertex_sets: PerPiece::new_with_len(shape.pieces.len()),
             piece_centroids: shape.build_piece_centroids(),
 
-            planes,
-            sticker_planes,
+            surfaces: shape.surfaces.clone(),
+            sticker_surfaces: shape.build_sticker_surfaces(),
 
             mesh,
 
@@ -464,7 +461,7 @@ impl PuzzleProduct {
         });
 
         let mut components = ComponentList::new();
-        components.insert(geom);
+        components.insert(Arc::clone(&geom));
 
         // Check that stable puzzle doesn't depend on unstable colors/twists
         if self.id.base.version.unwrap_or(0) > 0 {
@@ -517,6 +514,7 @@ impl PuzzleProduct {
             new: Box::new(move |ty| {
                 ProductPuzzleState {
                     ty,
+                    geom: Arc::clone(&geom),
                     twists: Arc::clone(&symmetric_twist_system_component),
                     piece_points: Arc::clone(&piece_points),
                     layer_maps: Arc::clone(&axis_layer_maps),

@@ -12,7 +12,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
         .auto_shrink(false)
         .show(ui, |ui| {
             app.active_puzzle.with_opt_view(|view| match view {
-                Some(view) => show_inner(ui, &view.puzzle()),
+                Some(view) => show_inner(ui, &view.puzzle(), view.sim.lock().is_solved()),
                 None => {
                     ui.label(L.no_active_puzzle);
                 }
@@ -20,7 +20,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
         });
 }
 
-fn show_inner(ui: &mut egui::Ui, puz: &Puzzle) {
+fn show_inner(ui: &mut egui::Ui, puz: &Puzzle, is_solved: bool) {
     // TODO: rework this UI
 
     ui.label(format!("ID: {}", puz.meta.id));
@@ -35,6 +35,10 @@ fn show_inner(ui: &mut egui::Ui, puz: &Puzzle) {
     ui.label(format!("Piece count: {}", puz.pieces.len()));
     ui.label(format!("Sticker count: {}", puz.stickers.len()));
     ui.label(format!("Color count: {}", puz.colors.names.len()));
+
+    ui.add_space(10.0);
+    ui.heading("Current state");
+    ui.label(format!("Solved: {is_solved}"));
 
     ui.add_space(10.0);
     ui.heading("Piece types");

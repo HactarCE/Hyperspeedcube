@@ -203,19 +203,13 @@ impl ProductPuzzleShape {
 
     /// Constructs a list of unique surface hyperplanes and an index into that
     /// list for each sticker.
-    pub fn build_sticker_planes(&self) -> (Vec<Hyperplane>, PerSticker<usize>) {
-        (
-            self.surfaces
-                .iter_values()
-                .map(|surface_data| surface_data.hyperplane.clone())
-                .collect(),
-            self.pieces
-                .iter_values()
-                .flat_map(|piece_data| &piece_data.facets)
-                .filter_map(|piece_facet_data| piece_facet_data.sticker_data.as_ref())
-                .map(|sticker_data| sticker_data.surface.to_index())
-                .collect(),
-        )
+    pub fn build_sticker_surfaces(&self) -> PerSticker<Surface> {
+        self.pieces
+            .iter_values()
+            .flat_map(|piece_data| &piece_data.facets)
+            .filter_map(|piece_facet_data| piece_facet_data.sticker_data.as_ref())
+            .map(|sticker_data| sticker_data.surface)
+            .collect()
     }
 
     pub fn remove_internals(&mut self) {
@@ -363,11 +357,11 @@ pub(super) struct StickerData {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct SurfaceData {
+pub struct SurfaceData {
     /// Centroid of the surface, used to compute facet shrink.
     ///
     /// It is acceptable for this to be slightly inaccurate.
-    pub centroid: Point,
+    pub(super) centroid: Point,
     /// Hyperplane for the surface, whose normal vector is used to cull 4D
     /// backfaces.
     pub hyperplane: Hyperplane,

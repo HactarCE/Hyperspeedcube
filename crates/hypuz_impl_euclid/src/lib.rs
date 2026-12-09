@@ -32,7 +32,7 @@ mod twist_system;
 mod vantage_group;
 
 pub use anim::NdEuclidPuzzleAnimation;
-use builder::{ColorSystemDisjointUnion, PuzzleProduct, TwistSystemProduct};
+use builder::{ColorSystemDisjointUnion, PuzzleProduct, SurfaceData, TwistSystemProduct};
 pub use components::{
     NdEuclidAxisVectors, NdEuclidViewOffset, PgaMotorToNearestTwist, TwistToPgaMotor,
 };
