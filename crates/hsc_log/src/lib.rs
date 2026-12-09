@@ -8,6 +8,7 @@ use kdl::{KdlDocument, KdlError};
 
 mod proxy;
 mod schema;
+pub mod util;
 pub mod verify;
 
 pub use proxy::KdlProxy;
@@ -22,6 +23,8 @@ pub enum Error {
     #[error("unsupported version number")]
     UnsupportedVersion,
     #[error("{0}")]
+    UnexpectedVersion(#[from] util::UnexpectedVersion),
+    #[error("{0}")]
     Kdl(#[from] KdlError),
 }
 
@@ -33,11 +36,11 @@ pub fn deserialize(s: &str) -> Result<(schema::latest::LogFile, Vec<Warning>), E
     let mut warnings = vec![];
 
     let (version, version_span) =
-        remove_kdl_version_number(&mut doc).ok_or(Error::MissingVersion)?;
+        util::remove_version_number(&mut doc).ok_or(Error::MissingVersion)?;
     if version > schema::latest::LOG_FILE_VERSION {
         warnings.push(Warning {
             span: version_span,
-            msg: "This file was saved using a newer version, and might not load correctly"
+            msg: "This file was saved using a newer version and might not load correctly"
                 .to_owned(),
         });
     }
@@ -49,18 +52,6 @@ pub fn deserialize(s: &str) -> Result<(schema::latest::LogFile, Vec<Warning>), E
     };
 
     Ok((log_file, warnings))
-}
-
-fn remove_kdl_version_number(
-    doc: &mut KdlDocument,
-) -> Option<(i128, hyperkdl::miette::SourceSpan)> {
-    let nodes = doc.nodes_mut();
-    let version_node_index = nodes
-        .iter_mut()
-        .position(|node| node.name().value() == "version")?;
-    let version_node = nodes.remove(version_node_index);
-    let version_number = version_node.entries().iter().next()?.value().as_integer()?;
-    Some((version_number, version_node.span()))
 }
 
 #[cfg(test)]

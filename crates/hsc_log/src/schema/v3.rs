@@ -7,17 +7,16 @@ use sha2::Digest;
 
 use crate::{Error, KdlProxy};
 
+/// Magic string that appears at the start of the log file.
+pub const MAGIC_STRING: &str = "HyperspeedcubeLog";
+
 /// Log file version. This **MUST** be incremented whenever breaking changes are
 /// made to the log file format.
 pub const LOG_FILE_VERSION: i128 = 3;
 
 /// Deserializes a log file from a string.
 pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
-    if let Some((version, _)) = crate::remove_kdl_version_number(&mut doc)
-        && version != LOG_FILE_VERSION
-    {
-        return Err(Error::UnsupportedVersion);
-    }
+    crate::util::remove_expected_version_number_if_present(&mut doc, LOG_FILE_VERSION)?;
 
     Ok(LogFile::from_kdl_doc(&doc, hyperkdl::DeserCtx::new(warnings)).unwrap_or_default())
 }
@@ -43,8 +42,8 @@ impl LogFile {
             trailing: String::new(),
         });
 
-        // version
-        doc.nodes_mut().insert(0, {
+        doc.nodes_mut().insert(0, KdlNode::new(MAGIC_STRING));
+        doc.nodes_mut().insert(1, {
             let mut node = KdlNode::new("version");
             node.push(KdlEntry::new(LOG_FILE_VERSION));
             node

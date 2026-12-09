@@ -1,19 +1,15 @@
-/// Log file version.
-pub const LOG_FILE_VERSION: i128 = 3;
-
 use hyperkdl::Warning;
 use kdl::*;
 
 use super::v3::LogFile;
 use crate::Error;
 
+/// Log file version.
+pub const LOG_FILE_VERSION: i128 = 2;
+
 /// Deserializes a log file from a string and updates it to the latest schema.
 pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
-    if let Some((version, _)) = crate::remove_kdl_version_number(&mut doc)
-        && version != LOG_FILE_VERSION
-    {
-        return Err(Error::UnsupportedVersion);
-    }
+    crate::util::remove_expected_version_number_if_present(&mut doc, LOG_FILE_VERSION)?;
 
     let mut log_file = super::v3::deserialize(doc, warnings)?;
 
