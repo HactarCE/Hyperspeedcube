@@ -33,17 +33,17 @@ export fn new(n: Nat, t: Transform) -> Map {
         names = sym.names(point(facet), point_names),
     }]
 
-    export fn shallow_ft_cuts(cut_count: Nat) -> List[Num] {
-        if n == 3 {
-            return @util/cuts.even_odd(cut_count, [inradius, 0])
-        } else {
-            max_cut_depth = inradius - ft_edge_depth/2
-            return @util/cuts.even_odd(cut_count, [inradius, max_cut_depth])
-        }
+    export fn equal_edge_division_cuts(cut_count: Nat) -> List[Num] {
+        max_cut_depth = inradius - ft_edge_depth/2
+        return @util/cuts.even_odd(cut_count, [inradius, max_cut_depth])
     }
 
-    export fn deep_ft_cuts(cut_count: Nat) -> List[Num] {
-        @util/cuts.spaced(cut_count, [inradius, inradius - ft_edge_depth], 0)
+    export fn shallow_ft_cuts(cut_count: Nat) -> List[Num] {
+        if n == 3 {
+            return @util/cuts.even_odd(cut_count, [inradius, 0], 1/3)
+        } else {
+            return equal_edge_division_cuts(cut_count)
+        }
     }
 
     export fn layered_ft_cuts(cut_count: Nat) -> List[Num] {

@@ -12,6 +12,26 @@ use crate::TEST_CATALOG;
 #[test]
 fn test_exercise_hps_euclid() -> eyre::Result {
     for puzzle_id in [
+        // 3D prisms
+        "product([line(3), triangle_shallow(4)])",
+        "product([line(3), triangle_layered(4)])",
+        "product([line(3), square_ft(4)])",
+        "product([line(3), square_vt(4)])",
+        "product([line(3), ngon_ft_shallow(6, 3)])",
+        "product([line(3), ngon_ft_shallow(7, 3)])",
+        "product([line(3), ngon_ft_half(6)])",
+        "product([line(3), ngon_ft_half(7)])",
+        "product([line(3), ngon_ft_layered(6, 3)])",
+        "product([line(3), ngon_ft_layered(7, 3)])",
+        "product([line(3), ngon_ft_astral(6)])",
+        "product([line(3), ngon_ft_astral(7)])",
+        "product([line(3), ngon_vt_adj(6, 3)])",
+        "product([line(3), ngon_vt_adj(7, 3)])",
+        "product([line(3), ngon_vt_half(6)])",
+        "product([line(3), ngon_vt_half(7)])",
+        "product([line(3), ngon_vt_layered(6, 3)])",
+        "product([line(3), ngon_vt_layered(7, 3)])",
+        "product([line(3), ngon_ft_vt(4)])",
         // 3D platonic
         "cube_ft(3)",
         "cube_ft(5)",

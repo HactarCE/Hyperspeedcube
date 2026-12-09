@@ -1,28 +1,58 @@
+/// Polygons
+///
+/// Triangle (always FT+VT)
+///     None (always redirects to `ngon(3)`)
+///     Shallow
+///     Layered (a.k.a. Triminx)
+/// Square
+///     None (always redirects to `ngon(4)`)
+///     FT (always Layered)
+///     VT (always Layered)
+///     FT+VT (always redirects to `ngon_ft_vt(4)`)
+/// Polygon
+///     None
+///     FT
+///         Shallow (may redirect to `triangle_shallow` or `square_ft`)
+///         Half    (may redirect to `triangle_shallow` or `square_ft`)
+///         Layered (may redirect to `triangle_layered` or `square_ft`)
+///         Astral  (may redirect to `triangle_shallow` or `square_ft`)
+///     VT
+///         Adjacent (may redirect to `triangle_layered` or `square_vt`)
+///         Half     (may redirect to `triangle_shallow` or `square_vt`)
+///         Layered  (may redirect to `triangle_layered` or `square_vt`)
+///     FT+VT
+
 GIZMO_VERTEX_FACTOR = 2/3
 
 use edges_param from @shapes/2d/polygon
 edge_divisions_param = #{ name = "Edge divisions", type = Int, default = 3, min = 1, max = 50 }
+altitude_divisions_param = #{ name = "Altitude divisions", type = Int, default = 3, min = 1, max = 50 }
 layers_param = #{ name = "Layers", type = Int, default = 3, min = 1, max = 50 }
 
 add_menu_entry(path = "Solid|2D", next_column = "Shape")
 
 add_menu_entry(path = "Solid|2D|Triangle", priority = -3,  next_inline = "Depth")
-add_menu_entry(path = "Solid|2D|Square",   priority = -4,  id = "square_ft_layered")
+add_menu_entry(path = "Solid|2D|Square",   priority = -4,  next_inline = "Axes")
 add_menu_entry(path = "Solid|2D|Polygon",  priority = -5,  next_inline = "Axes",  default = true)
 
-add_menu_entry(path = "Solid|2D|Triangle|Shallow", id = "triangle_ft_shallow")
-add_menu_entry(path = "Solid|2D|Triangle|Triminx", id = "triangle_layered")
+add_menu_entry(path = "Solid|2D|Triangle|None",    id = "ngon(3)")
+add_menu_entry(path = "Solid|2D|Triangle|Shallow", id = "triangle_shallow")
+add_menu_entry(path = "Solid|2D|Triangle|Layered", id = "triangle_layered")
+
+add_menu_entry(path = "Solid|2D|Square|None",  priority = 100, id = "ngon(4)")
+add_menu_entry(path = "Solid|2D|Square|FT",    priority = 1,   id = "square_ft")
+add_menu_entry(path = "Solid|2D|Square|VT",    priority = 0,   id = "square_vt")
+add_menu_entry(path = "Solid|2D|Square|FT+VT", priority = -1,  id = "ngon_ft_vt(4)")
 
 add_menu_entry(path = "Solid|2D|Polygon|None", priority = 100, id = "ngon")
 
-add_menu_entry(path = "Solid|2D|Polygon|FT",   priority = 1,   next_inline = "Depth",   default = true)
+add_menu_entry(path = "Solid|2D|Polygon|FT", priority = 1, next_inline = "Depth", default = true)
 add_menu_entry(path = "Solid|2D|Polygon|FT|Shallow", priority = 100, id = "ngon_ft_shallow", default = true)
-// add_menu_entry(path = "Solid|2D|Polygon|FT|Deep",    priority = 4,   id = "ngon_ft_deep") // TODO: decide what to do with this
 add_menu_entry(path = "Solid|2D|Polygon|FT|Half",    priority = 3,   id = "ngon_ft_half")
 add_menu_entry(path = "Solid|2D|Polygon|FT|Layered", priority = 2,   id = "ngon_ft_layered")
 add_menu_entry(path = "Solid|2D|Polygon|FT|Astral",  priority = 1,   id = "ngon_ft_astral")
 
-add_menu_entry(path = "Solid|2D|Polygon|VT",   priority = 0,   next_inline = "Depth")
+add_menu_entry(path = "Solid|2D|Polygon|VT", priority = 0, next_inline = "Depth")
 add_menu_entry(path = "Solid|2D|Polygon|VT|Adjacent", priority = 3,   id = "ngon_vt_adj")
 add_menu_entry(path = "Solid|2D|Polygon|VT|Half",     priority = 2,   id = "ngon_vt_half")
 add_menu_entry(path = "Solid|2D|Polygon|VT|Layered",  priority = 1,   id = "ngon_vt_layered")
@@ -41,8 +71,17 @@ add_twist_system(id = "ngon_ft@1", name = "FT Polygon Generator",
                 #twists.sym = shape.sym
                 #twists.points = shape.points
                 #twists.axes = [shape.facet]
-                #twists.stabilizer_twists = [[["A", "B"], shape.edge_length/2]]
-                #twists.stabilizer_sets = [[["A", "B"], lerp(shape.circumradius, shape.inradius, GIZMO_VERTEX_FACTOR)]]
+                if n == 3 {
+                    #twists.axes ++= [shape.vertex.unit * shape.facet.mag]
+                    #twists.stabilizer_twists = [
+                        [["A", "B"], shape.edge_length/4],
+                        [["AB", "B"], shape.edge_length/4],
+                    ]
+                    #twists.stabilizer_sets = [[["A", "B"], shape.inradius]]
+                } else {
+                    #twists.stabilizer_twists = [[["A", "B"], shape.edge_length/2]]
+                    #twists.stabilizer_sets = [[["A", "B"], lerp(shape.circumradius, shape.inradius, GIZMO_VERTEX_FACTOR)]]
+                }
             },
         }
     },
@@ -61,7 +100,7 @@ add_twist_system(id = "ngon_vt@1", name = "VT Polygon Generator",
                 #twists.points = shape.points
                 #twists.axes = [shape.vertex.unit * shape.facet.mag]
                 #twists.stabilizer_twists = [[["AB", "A"], shape.edge_length/2]]
-                #twists.stabilizer_sets = [[["A", "B"], lerp(shape.circumradius, shape.inradius, GIZMO_VERTEX_FACTOR)]]
+                #twists.stabilizer_sets = [[["A", "B"], shape.inradius]]
             },
         }
     },
@@ -94,28 +133,26 @@ add_twist_system(id = "ngon_ft_vt@1", name = "FT+VT Polygon Generator",
     },
 )
 
-add_puzzle(id = "triangle_ft_shallow@1", name = "Shallow-Cut FT Triangle Generator",
+add_puzzle(id = "triangle_shallow@1", name = "Shallow-Cut FT Triangle Generator",
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 2,
-    params = [edge_divisions_param],
-    gen = fn(divisions) { "ngon_ft_shallow(3,${divisions})" },
-)
-
-add_puzzle(id = "square_ft_layered@1", name = "FT Square Generator",
-    tags = #{ author = "Andrew Farkas" },
-    engine = "euclid",
-    ndim = 2,
-    params = [layers_param],
-    gen = fn(layers) { "ngon_ft_layered(4,${layers})" },
-)
-
-add_puzzle(id = "square_vt_layered@1", name = "VT Square Generator",
-    tags = #{ author = "Andrew Farkas" },
-    engine = "euclid",
-    ndim = 2,
-    params = [layers_param],
-    gen = fn(layers) { "ngon_vt_layered(4,${layers})" },
+    params = [altitude_divisions_param],
+    gen = fn(divisions) {
+        return #{
+            name = "{3}${divisions}",
+            colors = "ngon@1(3)",
+            twists = "ngon_ft_vt@1(3)",
+            build = fn() {
+                shape = @shapes/2d/polygon.new(3)
+                @util.build_symmetric_shape(shape)
+                #puz.cuts.A = shape.shallow_ft_cuts(divisions)
+                #puz.cuts.AB = @util/cuts.opposite(#puz.cuts.A)
+                #puz.is_full_cut.A = true
+                #puz.is_full_cut.AB = true
+            },
+        }
+    },
 )
 
 add_puzzle(id = "triangle_layered@1", name = ["Layered FT Triangle Generator", "Triminx Generator"],
@@ -123,7 +160,61 @@ add_puzzle(id = "triangle_layered@1", name = ["Layered FT Triangle Generator", "
     engine = "euclid",
     ndim = 2,
     params = [layers_param],
-    gen = fn(layers) { "ngon_ft_layered(3,${layers})" },
+    gen = fn(layers) {
+        return #{
+            name = ["Layered {3}${layers}", "Triminx ${layers}"],
+            colors = "ngon@1(3)",
+            twists = "ngon_ft_vt@1(3)",
+            build = fn() {
+                shape = @shapes/2d/polygon.new(3)
+                @util.build_symmetric_shape(shape)
+                #puz.cuts.A = shape.layered_ft_cuts(layers-1)
+                #puz.cuts.AB = @util/cuts.opposite(#puz.cuts.A)
+                #puz.is_full_cut.A = true
+                #puz.is_full_cut.AB = true
+            },
+        }
+    },
+)
+
+add_puzzle(id = "square_ft@1", name = "FT Square Generator",
+    tags = #{ author = "Andrew Farkas" },
+    engine = "euclid",
+    ndim = 2,
+    params = [layers_param],
+    gen = fn(layers) {
+        return #{
+            name = "{4}${layers}",
+            colors = "ngon@1(4)",
+            twists = "ngon_ft@1(4)",
+            build = fn() {
+                shape = @shapes/2d/polygon.new(4)
+                @util.build_symmetric_shape(shape)
+                #puz.cuts.A = shape.layered_ft_cuts(layers-1)
+                #puz.is_full_cut.A = true
+            },
+        }
+    },
+)
+
+add_puzzle(id = "square_vt@1", name = "VT Square Generator",
+    tags = #{ author = "Andrew Farkas" },
+    engine = "euclid",
+    ndim = 2,
+    params = [layers_param],
+    gen = fn(layers) {
+        return #{
+            name = "VT {4}${layers}",
+            colors = "ngon@1(4)",
+            twists = "ngon_vt@1(4)",
+            build = fn() {
+                shape = @shapes/2d/polygon.new(4)
+                @util.build_symmetric_shape(shape)
+                #puz.cuts.AB = shape.layered_vt_cuts(layers-1)
+                #puz.is_full_cut.AB = true
+            },
+        }
+    },
 )
 
 add_puzzle(id = "ngon@1", name = "Polygon Generator",
@@ -148,6 +239,8 @@ add_puzzle(id = "ngon_ft_shallow@1", name = "Shallow-Cut FT Polygon Generator",
     ndim = 2,
     params = [edges_param, edge_divisions_param],
     gen = fn(n, divisions) {
+        if n == 3 { return "triangle_shallow@1(${divisions})" }
+        if n == 4 { return "square_ft@1(${divisions})" }
         return #{
             name = "{${n}}${divisions}",
             colors = "ngon@1(${n})",
@@ -156,31 +249,12 @@ add_puzzle(id = "ngon_ft_shallow@1", name = "Shallow-Cut FT Polygon Generator",
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
                 #puz.cuts.A = shape.shallow_ft_cuts(divisions)
-                #puz.is_full_cut.A = n == 3
+                if n.is_even() { #puz.cuts.A ++= @util/cuts.opposite(#puz.cuts.A) }
+                #puz.is_full_cut.A = true
             },
         }
     },
 )
-
-// TODO: decide what to do with this
-// add_puzzle(id = "ngon_ft_deep@1", name = "Deep-Cut FT Polygon Generator",
-//     tags = #{ author = "Andrew Farkas" },
-//     engine = "euclid",
-//     ndim = 2,
-//     params = [edges_param, edge_divisions_param],
-//     gen = fn(n, divisions) {
-//         return #{
-//             name = "Deep {${n}}${divisions}",
-//             colors = "ngon@1(${n})",
-//             twists = "ngon_ft@1(${n})",
-//             build = fn() {
-//                 @util.build_symmetric_shape(@shapes/2d/polygon.new(n))
-//                 #puz.cuts.A = @shapes/2d/polygon.new(n).deep_ft_cuts(divisions)
-//                 #puz.is_full_cut.A = n == 3
-//             }
-//         }
-//     },
-// )
 
 add_puzzle(id = "ngon_ft_half@1", name = "Half-Cut FT Polygon Generator",
     tags = #{ author = "Andrew Farkas" },
@@ -188,6 +262,8 @@ add_puzzle(id = "ngon_ft_half@1", name = "Half-Cut FT Polygon Generator",
     ndim = 2,
     params = [edges_param],
     gen = fn(n) {
+        if n == 3 { return "triangle_shallow@1(2)" }
+        if n == 4 { return "square_ft@1(2)" }
         return #{
             name = "Half-Cut {${n}}",
             colors = "ngon@1(${n})",
@@ -207,10 +283,10 @@ add_puzzle(id = "ngon_ft_layered@1", name = "Layered FT Polygon Generator",
     ndim = 2,
     params = [edges_param, layers_param],
     gen = fn(n, layers) {
-        name = ["Layered {${n}}${layers}"]
-        if n == 3 { name ++= ["Triminx ${layers}"] }
+        if n == 3 { return "triangle_layered@1(${layers})" }
+        if n == 4 { return "square_ft@1(${layers})" }
         return #{
-            name = name,
+            name = "Layered {${n}}${layers}",
             colors = "ngon@1(${n})",
             twists = "ngon_ft@1(${n})",
             build = fn() {
@@ -229,6 +305,8 @@ add_puzzle(id = "ngon_ft_astral@1", name = "Astral FT Polygon Generator",
     ndim = 2,
     params = [edges_param],
     gen = fn(n) {
+        if n == 3 { return "triangle_shallow@1(3)" }
+        if n == 4 { return "square_ft@1(3)" }
         return #{
             name = "Astral {${n}}",
             colors = "ngon@1(${n})",
@@ -257,6 +335,8 @@ add_puzzle(id = "ngon_vt_adj@1", name = "Adjacent-Cut VT Polygon Generator",
     ndim = 2,
     params = [edges_param, edge_divisions_param],
     gen = fn(n, divisions) {
+        if n == 3 { return "triangle_layered@1(${divisions})" }
+        if n == 4 { return "square_vt@1(${2 * divisions - 1})" }
         return #{
             name = "Adjacent-Cut VT {${n}}${divisions}",
             colors = "ngon@1(${n})",
@@ -265,7 +345,8 @@ add_puzzle(id = "ngon_vt_adj@1", name = "Adjacent-Cut VT Polygon Generator",
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
                 #puz.cuts.AB = shape.adjacent_vt_cuts(divisions)
-                #puz.is_full_cut.AB = n == 3
+                if n.is_even() { #puz.cuts.AB ++= @util/cuts.opposite(#puz.cuts.AB) }
+                #puz.is_full_cut.AB = true
             },
         }
     },
@@ -277,6 +358,8 @@ add_puzzle(id = "ngon_vt_half@1", name = "Half-Cut VT Polygon Generator",
     ndim = 2,
     params = [edges_param],
     gen = fn(n) {
+        if n == 3 { return "triangle_shallow@1(2)" }
+        if n == 4 { return "square_vt@1(2)" }
         return #{
             name = "Half-Cut VT {${n}}",
             colors = "ngon@1(${n})",
@@ -296,6 +379,8 @@ add_puzzle(id = "ngon_vt_layered@1", name = "Layered VT Polygon Generator",
     ndim = 2,
     params = [edges_param, layers_param],
     gen = fn(n, layers) {
+        if n == 3 { return "triangle_layered@1(${layers})" }
+        if n == 4 { return "square_vt@1(${layers})" }
         return #{
             name = "Layered VT {${n}}${layers}",
             colors = "ngon@1(${n})",
@@ -316,6 +401,7 @@ add_puzzle(id = "ngon_ft_vt@1", name = "FT+VT Polygon Generator",
     ndim = 2,
     params = [edges_param],
     gen = fn(n) {
+        if n == 3 { return "triangle_shallow@1(2)" }
         return #{
             name = "FT+VT {${n}}",
             colors = "ngon@1(${n})",
@@ -323,10 +409,13 @@ add_puzzle(id = "ngon_ft_vt@1", name = "FT+VT Polygon Generator",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
-                #puz.cuts.A = shape.shallow_ft_cuts(3)
+                #puz.cuts.A = shape.equal_edge_division_cuts(3)
                 shallow_cut_depth = #puz.cuts.A[0]
-                #puz.cuts.AB = shape.polygon [shallow_cut_depth * shape.circumradius/shape.inradius]
-                #puz.is_full_cut.AB
+                #puz.cuts.AB = [shallow_cut_depth * shape.circumradius/shape.inradius]
+                if n.is_even() { #puz.cuts.A ++= @util/cuts.opposite(#puz.cuts.A) }
+                if n.is_even() { #puz.cuts.AB ++= @util/cuts.opposite(#puz.cuts.AB) }
+                #puz.is_full_cut.A = true
+                #puz.is_full_cut.AB = true
             },
         }
     },

@@ -62,23 +62,28 @@ assert_eq(spaced(3, 2.3, 0), [2.3, 0, -2.3])
 assert_eq(spaced(4, 1, 0.5), [0.75, 0.25, -0.25, -0.75])
 assert_eq(spaced(3, [1, -2], [1, 0]), [0, -1, -2])
 
-
-// 1 -> spaced(1, [start, stop])
-// 2 -> spaced(1, [start, stop], [0.5, 1])
-// 3 -> spaced(2, [start, stop], [0, 1])
-// 4 -> spaced(2, [start, stop], [0.5, 1])
-// 5 -> spaced(3, [start, stop], [0, 1])
-
 /// Returns evenly-spaced cut depths for half of a puzzle.
 ///
 /// - For even numbers of layers, includes both endpoints.
 /// - For odd numbers of layers, includes the first endpoint but not the second.
 ///
 /// See `spaced()` for documentation about `endpoint`.
+///
+/// The optional `odd_inner_padding` describes the padding to use when
+/// `cut_count` is odd.
 export fn even_odd(cut_count: Nat, endpoint: Num | List[Num]) -> List[Num] {
-    inner_padding = if is_even(cut_count) { 0 } else { 0.5 }
+    even_odd(cut_count, endpoint, 0.5)
+}
+export fn even_odd(cut_count: Nat, endpoint: Num | List[Num], odd_inner_padding: Num) -> List[Num] {
+    inner_padding = if is_even(cut_count) { 0 } else { odd_inner_padding }
     return spaced(floor(cut_count/2), endpoint, [1, inner_padding])
 }
+
+assert_eq(even_odd(1, 1), spaced(0, 1))
+assert_eq(even_odd(2, 1), spaced(1, 1, [1, 0]))
+assert_eq(even_odd(3, 1), spaced(1, 1, [1, 0.5]))
+assert_eq(even_odd(4, 1), spaced(2, 1, [1, 0]))
+assert_eq(even_odd(5, 1), spaced(2, 1, [1, 0.5]))
 
 /// Returns negated and reversed cut depths.
 export fn opposite(cut_depths: List[Num]) -> List[Num] {
