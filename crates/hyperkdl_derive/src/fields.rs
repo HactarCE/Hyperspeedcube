@@ -48,46 +48,57 @@ pub(crate) enum KdlFieldStyle {
     Children,
 }
 
-pub(crate) fn parse_fields(fields: &syn::Fields) -> Vec<KdlField<'_>> {
+pub(crate) fn parse_fields(fields: &syn::Fields) -> syn::Result<Vec<KdlField<'_>>> {
     let mut arg_index = 0;
-    fields
+    let ret = fields
         .iter()
         .enumerate()
         .map(|(i, field)| {
             let ident = syn::Ident::new(&format!("prop_{i}"), Span::call_site());
-            let attrs = crate::attrs::parse_kdl_field_attrs(&mut arg_index, field);
-
-            KdlField {
+            let attrs = crate::attrs::parse_kdl_field_attrs(&mut arg_index, field)?;
+            Ok(KdlField {
                 ident,
                 field,
                 attrs,
-            }
+            })
         })
-        .collect()
+        .collect::<syn::Result<Vec<_>>>()?;
+
+    let mut children_field = None;
+    for field in &ret {
+        if matches!(field.attrs.style, KdlFieldStyle::Children) {
+            if children_field.is_some() {
+                return Err(syn::Error::new_spanned(
+                    field.field,
+                    "multiple #[kdl(children)] is not allowed",
+                ));
+            }
+            children_field = Some(field);
+        }
+    }
+
+    Ok(ret)
 }
 
-pub(crate) fn assert_only_children(fields: &[KdlField<'_>]) {
-    assert!(
-        fields.iter().all(|field| matches!(
+pub(crate) fn assert_only_children(fields: &[KdlField<'_>]) -> syn::Result<()> {
+    for field in fields {
+        if !matches!(
             field.attrs.style,
             KdlFieldStyle::ChildNode(_) | KdlFieldStyle::Children
-        )),
-        "only #[kdl(child(...))] and #[kdl(children)] are allowed with #[kdl(root)]",
-    );
+        ) {
+            return Err(syn::Error::new_spanned(
+                field.field,
+                "only #[kdl(child(...))] and #[kdl(children)] are allowed with #[derive(Doc)]",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn find_overflow_children_field<'a, 'b>(
     fields: &'a [KdlField<'b>],
 ) -> Option<&'a KdlField<'b>> {
-    let mut overflow_children_field = None;
-    for field in fields {
-        if matches!(field.attrs.style, KdlFieldStyle::Children) {
-            assert!(
-                overflow_children_field.is_none(),
-                "multiple #[kdl(children)] is not allowed",
-            );
-            overflow_children_field = Some(field);
-        }
-    }
-    overflow_children_field
+    fields
+        .iter()
+        .find(|field| matches!(field.attrs.style, KdlFieldStyle::Children))
 }

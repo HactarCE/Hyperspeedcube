@@ -197,18 +197,24 @@ use fields::KdlField;
 #[proc_macro_derive(Doc, attributes(kdl))]
 pub fn derive_kdl_doc(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
+    match gen_kdl_doc(input) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
+}
 
-    let type_name = input.ident;
-
-    proc_macro::TokenStream::from(match input.data {
+fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
+    match input.data {
         syn::Data::Struct(data_struct) => {
+            let type_name = &input.ident;
+
             // Parse struct and field attributes
-            let _struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs);
-            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(&data_struct.fields);
+            let _struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
+            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(&data_struct.fields)?;
 
             // Ignore node name
 
-            crate::fields::assert_only_children(&kdl_fields);
+            crate::fields::assert_only_children(&kdl_fields)?;
 
             let from_kdl_impl = TokenStream::from_iter([
                 crate::from_kdl::gen_field_variables(&kdl_fields),
@@ -234,11 +240,17 @@ pub fn derive_kdl_doc(input: proc_macro::TokenStream) -> proc_macro::TokenStream
                 quote! { children },
             ]);
 
-            gen_impl_doc_schema(type_name, &from_kdl_impl, &to_kdl_impl)
+            Ok(gen_impl_doc_schema(type_name, &from_kdl_impl, &to_kdl_impl))
         }
-        syn::Data::Enum(_) => panic!("#[derive(NodeContents)] does not support enums"),
-        syn::Data::Union(_) => panic!("#[derive(NodeContents)] does not support unions"),
-    })
+        syn::Data::Enum(_) => Err(syn::Error::new_spanned(
+            input.ident,
+            "#[derive(Doc)] does not support enums",
+        )),
+        syn::Data::Union(_) => Err(syn::Error::new_spanned(
+            input.ident,
+            "#[derive(Doc)] does not support unions",
+        )),
+    }
 }
 
 /// Derive macro that implements [`hyperkdl::NodeContentsSchema`] for a struct.
@@ -247,14 +259,20 @@ pub fn derive_kdl_doc(input: proc_macro::TokenStream) -> proc_macro::TokenStream
 #[proc_macro_derive(NodeContents, attributes(kdl))]
 pub fn derive_kdl_node_contents(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
+    match gen_kdl_node_contents(input) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
+}
 
-    let type_name = input.ident;
-
-    proc_macro::TokenStream::from(match input.data {
+fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
+    match input.data {
         syn::Data::Struct(data_struct) => {
+            let type_name = &input.ident;
+
             // Parse struct and field attributes
-            let _struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs);
-            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(&data_struct.fields);
+            let _struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
+            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(&data_struct.fields)?;
 
             // Ignore node name
 
@@ -282,11 +300,21 @@ pub fn derive_kdl_node_contents(input: proc_macro::TokenStream) -> proc_macro::T
                 quote! { node },
             ]);
 
-            gen_impl_node_contents_schema(type_name, &from_kdl_impl, &to_kdl_impl)
+            Ok(gen_impl_node_contents_schema(
+                type_name,
+                &from_kdl_impl,
+                &to_kdl_impl,
+            ))
         }
-        syn::Data::Enum(_) => panic!("#[derive(NodeContents)] does not support enums"),
-        syn::Data::Union(_) => panic!("#[derive(NodeContents)] does not support unions"),
-    })
+        syn::Data::Enum(_) => Err(syn::Error::new_spanned(
+            input.ident,
+            "#[derive(NodeContents)] does not support enums",
+        )),
+        syn::Data::Union(_) => Err(syn::Error::new_spanned(
+            input.ident,
+            "#[derive(NodeContents)] does not support unions",
+        )),
+    }
 }
 
 /// Derive macro that implements [`hyperkdl::NodeSchema`] for a struct or enum.
@@ -298,18 +326,27 @@ pub fn derive_kdl_node_contents(input: proc_macro::TokenStream) -> proc_macro::T
 #[proc_macro_derive(Node, attributes(kdl))]
 pub fn derive_kdl_node(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
+    match gen_kdl_node(input) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
+}
 
-    let type_name = input.ident;
-
-    proc_macro::TokenStream::from(match input.data {
+fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
+    match input.data {
         syn::Data::Struct(data_struct) => {
-            // Parse struct and field attributes
-            let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs);
-            let kdl_fields = crate::fields::parse_fields(&data_struct.fields);
+            let type_name = &input.ident;
 
-            let expected_node_name = struct_attrs
-                .node_name
-                .expect("missing #[kdl(name = ...)] attribute (required for #[derive(Node)])");
+            // Parse struct and field attributes
+            let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
+            let kdl_fields = crate::fields::parse_fields(&data_struct.fields)?;
+
+            let expected_node_name = struct_attrs.node_name.ok_or_else(|| {
+                syn::Error::new_spanned(
+                    type_name,
+                    "missing #[kdl(name = ...)] attribute (required for #[derive(Node)])",
+                )
+            })?;
 
             let from_kdl_impl = TokenStream::from_iter([
                 // Check node name and add it to `ctx`
@@ -343,19 +380,27 @@ pub fn derive_kdl_node(input: proc_macro::TokenStream) -> proc_macro::TokenStrea
                 quote!(node),
             ]);
 
-            gen_impl_node_schema(type_name, &from_kdl_impl, &to_kdl_impl)
+            Ok(gen_impl_node_schema(
+                type_name,
+                &from_kdl_impl,
+                &to_kdl_impl,
+            ))
         }
         syn::Data::Enum(data_enum) => {
+            let type_name = &input.ident;
             let mut from_kdl_match_arms = TokenStream::new();
             let mut to_kdl_match_arms = TokenStream::new();
             for variant in &data_enum.variants {
                 // Parse variant and field attributes
-                let variant_attrs = crate::attrs::parse_kdl_struct_attrs(&variant.attrs);
-                let kdl_fields = crate::fields::parse_fields(&variant.fields);
+                let variant_attrs = crate::attrs::parse_kdl_struct_attrs(&variant.attrs)?;
+                let kdl_fields = crate::fields::parse_fields(&variant.fields)?;
 
-                let node_name = variant_attrs
-                    .node_name
-                    .expect("missing #[kdl(name = ...)] attribute (required for enum variant)");
+                let node_name = variant_attrs.node_name.ok_or_else(|| {
+                    syn::Error::new_spanned(
+                        variant,
+                        "missing #[kdl(name = ...)] attribute (required for enum variant)",
+                    )
+                })?;
 
                 let variant_ident = &variant.ident;
                 let self_tokens = quote!(#type_name::#variant_ident);
@@ -399,10 +444,17 @@ pub fn derive_kdl_node(input: proc_macro::TokenStream) -> proc_macro::TokenStrea
             });
             let to_kdl_impl = quote!(match self { #to_kdl_match_arms });
 
-            gen_impl_node_schema(type_name, &from_kdl_impl, &to_kdl_impl)
+            Ok(gen_impl_node_schema(
+                type_name,
+                &from_kdl_impl,
+                &to_kdl_impl,
+            ))
         }
-        syn::Data::Union(_) => panic!("#[derive(Node)] does not support unions"),
-    })
+        syn::Data::Union(_) => Err(syn::Error::new_spanned(
+            input.ident,
+            "#[derive(Node)] does not support unions",
+        )),
+    }
 }
 
 #[must_use]
