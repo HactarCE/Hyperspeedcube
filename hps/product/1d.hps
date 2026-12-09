@@ -18,8 +18,8 @@ add_puzzle(id = "line@1", name = "Line",
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 1,
-    colors = "line",
-    twists = "line",
+    colors = "line@1",
+    twists = "line@1",
     params = [layers_param],
     gen = fn(layers) {
         return #{

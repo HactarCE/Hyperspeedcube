@@ -198,8 +198,8 @@ add_puzzle(id = "tetrahedron_a@1", name = "Tetrahedron A Generator",
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 3,
-    colors = "tetrahedron",
-    twists = "tetrahedron_fvt",
+    colors = "tetrahedron@1",
+    twists = "tetrahedron_fvt@1",
     params = [cuts_param],
     gen = fn(cuts) {
         return #{
@@ -219,8 +219,8 @@ add_puzzle(id = "tetrahedron_b@1", name = ["Tetrahedron B", "Tetraminx"],
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 3,
-    colors = "tetrahedron",
-    twists = "tetrahedron_fvt",
+    colors = "tetrahedron@1",
+    twists = "tetrahedron_fvt@1",
     build = fn() {
         @util.build_symmetric_shape(@shapes/3d/tetrahedron.new())
         #puz.cuts.R = [-1/3]
@@ -236,8 +236,8 @@ add_puzzle(id = "tetrahedron_c@1", name = ["Tetrahedron C Generator", "Shallow-C
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 3,
-    colors = "tetrahedron",
-    twists = "tetrahedron_fvt",
+    colors = "tetrahedron@1",
+    twists = "tetrahedron_fvt@1",
     params = [cuts_param],
     gen = fn(cuts) {
         names = [n_layer_prefix(cuts + 1, default = 2) ++ "Tetrahedron C"]
@@ -272,8 +272,8 @@ add_puzzle(id = "pyraminx@1", name = ["Pyraminx Generator", "Layered FT/VT Tetra
     tags = #{ author = "Andrew Farkas" },
     engine = "euclid",
     ndim = 3,
-    colors = "tetrahedron",
-    twists = "tetrahedron_fvt",
+    colors = "tetrahedron@1",
+    twists = "tetrahedron_fvt@1",
     params = [layers_param],
     gen = fn(layers) {
         names = [n_layer_prefix(layers) ++ "Pyraminx", n_layer_prefix(layers) ++ "FT/VT Tetrahedron"]
@@ -308,8 +308,8 @@ add_puzzle(id = "cube_ft@1", name = ["FT Cube Generator", "NxNxN Generator", "n^
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "cube",
-    twists = "cube_ft",
+    colors = "cube@1",
+    twists = "cube_ft@1",
     params = [layers_param],
     gen = fn(layers) {
         names = ["${layers}^3", "${layers}x${layers}x${layers}", "${layers}-Layer FT Cube"]
@@ -338,8 +338,8 @@ add_puzzle(id = "octahedron_ft_adj@1", name = "Adjacent-Cut FT Octahedron Genera
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "octahedron",
-    twists = "octahedron_ft",
+    colors = "octahedron@1",
+    twists = "octahedron_ft@1",
     params = [layers_param],
     gen = fn(layers) {
         names = ["Adjacent-Cut " ++ n_layer_prefix(layers) ++ "FT Octahedron"]
@@ -362,8 +362,8 @@ add_puzzle(id = "octahedron_ft_shallow@1", name = "Shallow-Cut FT Octahedron Gen
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet", "Luna Harran"] },
     engine = "euclid",
     ndim = 3,
-    colors = "octahedron",
-    twists = "octahedron_ft",
+    colors = "octahedron@1",
+    twists = "octahedron_ft@1",
     params = [cuts_param],
     gen = fn(cuts) {
         names = ["Shallow-Cut ${n_cut_prefix(cuts)}FT Octahedron"]
@@ -397,8 +397,8 @@ add_puzzle(id = "megaminx@1", name = ["Shallow-Cut FT Docedahedron Generator", "
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     params = [cuts_param],
     gen = fn(cuts) {
         names = [n_cut_prefix(cuts) ++ "Megaminx"]
@@ -422,8 +422,8 @@ add_puzzle(id = "megaminx_crystal@1", name = "Megaminx Crystal",
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     build = fn() {
         t = cos(π/10) * tan(π/5) / (2 - sin(π/10))
         depth = lerp(@util/cuts/ft.MEGAMINX_DEPTH, @util/cuts/ft.PYRAMINX_CRYSTAL_DEPTH, t)
@@ -437,8 +437,8 @@ add_puzzle(id = "pyraminx_crystal@1", name = ["Pyraminx Crystal", "Adjacent-Cut 
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     build = fn() {
         depth = @util/cuts/ft.PYRAMINX_CRYSTAL_DEPTH
         @util.build_symmetric_shape(@shapes/3d/dodecahedron.new())
@@ -452,8 +452,8 @@ add_puzzle(id = "litestarminx@1", name = ["Litestarminx Generator", "Planar Curv
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     params = [cuts_param],
     gen = fn(cuts) {
         return #{
@@ -471,8 +471,8 @@ add_puzzle(id = "starminx@1", name = "Starminx",
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     build = fn() {
         @util.build_symmetric_shape(@shapes/3d/dodecahedron.new())
         #puz.cuts.F = @util/cuts.with_opposite([@util/cuts/ft.STARMINX_DEPTH])
@@ -489,8 +489,8 @@ add_puzzle(id = "pentultimate@1", name = "Pentultimate Generator",
     tags = #{ author = ["Andrew Farkas", "Milo Jacquet"] },
     engine = "euclid",
     ndim = 3,
-    colors = "dodecahedron",
-    twists = "dodecahedron_ft",
+    colors = "dodecahedron@1",
+    twists = "dodecahedron_ft@1",
     params = [#{**layers_param, default = 2}],
     gen = fn(layers) {
         names = [n_layer_prefix(layers, default = 2) ++ "Pentultimate"]
@@ -518,8 +518,8 @@ fn def_ft_icosahedron(cut_depths: List[Num], **kwargs) {
     add_puzzle(
         engine = "euclid",
         ndim = 3,
-        colors = "icosahedron",
-        twists = "icosahedron_ft",
+        colors = "icosahedron@1",
+        twists = "icosahedron_ft@0",
         build = fn() {
             @util.build_symmetric_shape(@shapes/3d/icosahedron.new())
             #puz.cuts.A = @util/cuts.with_opposite(cut_depths)

@@ -134,7 +134,7 @@ add_puzzle(id = "ngon@1", name = "Polygon Generator",
     gen = fn(n) {
         return #{
             name = "{${n}}",
-            colors = "ngon(${n})",
+            colors = "ngon@1(${n})",
             build = fn() {
                 @util.build_symmetric_shape(@shapes/2d/polygon.new(n))
             },
@@ -150,8 +150,8 @@ add_puzzle(id = "ngon_ft_shallow@1", name = "Shallow-Cut FT Polygon Generator",
     gen = fn(n, divisions) {
         return #{
             name = "{${n}}${divisions}",
-            colors = "ngon(${n})",
-            twists = "ngon_ft(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_ft@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
@@ -171,8 +171,8 @@ add_puzzle(id = "ngon_ft_shallow@1", name = "Shallow-Cut FT Polygon Generator",
 //     gen = fn(n, divisions) {
 //         return #{
 //             name = "Deep {${n}}${divisions}",
-//             colors = "ngon(${n})",
-//             twists = "ngon_ft(${n})",
+//             colors = "ngon@1(${n})",
+//             twists = "ngon_ft@1(${n})",
 //             build = fn() {
 //                 @util.build_symmetric_shape(@shapes/2d/polygon.new(n))
 //                 #puz.cuts.A = @shapes/2d/polygon.new(n).deep_ft_cuts(divisions)
@@ -190,8 +190,8 @@ add_puzzle(id = "ngon_ft_half@1", name = "Half-Cut FT Polygon Generator",
     gen = fn(n) {
         return #{
             name = "Half-Cut {${n}}",
-            colors = "ngon(${n})",
-            twists = "ngon_ft(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_ft@1(${n})",
             build = fn() {
                 @util.build_symmetric_shape(@shapes/2d/polygon.new(n))
                 #puz.cuts.A = [0]
@@ -211,8 +211,8 @@ add_puzzle(id = "ngon_ft_layered@1", name = "Layered FT Polygon Generator",
         if n == 3 { name ++= ["Triminx ${layers}"] }
         return #{
             name = name,
-            colors = "ngon(${n})",
-            twists = "ngon_ft(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_ft@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
@@ -231,8 +231,8 @@ add_puzzle(id = "ngon_ft_astral@1", name = "Astral FT Polygon Generator",
     gen = fn(n) {
         return #{
             name = "Astral {${n}}",
-            colors = "ngon(${n})",
-            twists = "ngon_ft(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_ft@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
@@ -259,8 +259,8 @@ add_puzzle(id = "ngon_vt_adj@1", name = "Adjacent-Cut VT Polygon Generator",
     gen = fn(n, divisions) {
         return #{
             name = "Adjacent-Cut VT {${n}}${divisions}",
-            colors = "ngon(${n})",
-            twists = "ngon_vt(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_vt@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
@@ -279,8 +279,8 @@ add_puzzle(id = "ngon_vt_half@1", name = "Half-Cut VT Polygon Generator",
     gen = fn(n) {
         return #{
             name = "Half-Cut VT {${n}}",
-            colors = "ngon(${n})",
-            twists = "ngon_vt(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_vt@1(${n})",
             build = fn() {
                 @util.build_symmetric_shape(@shapes/2d/polygon.new(n))
                 #puz.cuts.AB = [0]
@@ -298,8 +298,8 @@ add_puzzle(id = "ngon_vt_layered@1", name = "Layered VT Polygon Generator",
     gen = fn(n, layers) {
         return #{
             name = "Layered VT {${n}}${layers}",
-            colors = "ngon(${n})",
-            twists = "ngon_vt(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_vt@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
@@ -318,8 +318,8 @@ add_puzzle(id = "ngon_ft_vt@1", name = "FT+VT Polygon Generator",
     gen = fn(n) {
         return #{
             name = "FT+VT {${n}}",
-            colors = "ngon(${n})",
-            twists = "ngon_ft_vt(${n})",
+            colors = "ngon@1(${n})",
+            twists = "ngon_ft_vt@1(${n})",
             build = fn() {
                 shape = @shapes/2d/polygon.new(n)
                 @util.build_symmetric_shape(shape)
