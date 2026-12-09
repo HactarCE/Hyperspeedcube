@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 36f759e100511172969e018d488759045c7fef6ac5337427699bc79257911c9a # shrinks to mv = Move { layers: LayerPrefix { invert: false, contents: Some(Set(LayerSet { elements: [Range([SignedLayer(1577), SignedLayer(1)])] })) }, transform: Transform { family: "", constraints: None }, multiplier: Multiplier(0) }

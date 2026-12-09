@@ -8,6 +8,7 @@ mod type_of;
 mod from_value;
 #[macro_use]
 mod to_value;
+mod notation;
 
 pub use from_value::{FromValue, FromValueRef};
 pub use type_of::{TypeOf, hps_ty};

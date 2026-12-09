@@ -38,3 +38,6 @@ walkdir.workspace = true
 # Color conversions
 ecolor = { workspace = true, optional = true }
 oklab = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
