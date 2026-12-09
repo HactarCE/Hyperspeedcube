@@ -117,7 +117,7 @@ pub struct Solve {
     ///
     /// If the log does not include replay events, then undone events are not
     /// included.
-    #[kdl(child("log"))]
+    #[kdl(child("log"), proxy = hyperkdl::ChildrenList<LogEvent>)]
     pub log: Vec<LogEvent>,
     /// Time Stamp Authority signature using [`Solve::digest_v1()`].
     #[kdl(child("tsa_signature_v1"), optional)]

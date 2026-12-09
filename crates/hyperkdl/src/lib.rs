@@ -6,8 +6,10 @@ pub use kdl;
 pub use miette;
 
 mod ctx;
+mod proxy_impl;
 mod schema;
 mod schema_impl;
 
 pub use ctx::*;
+pub use proxy_impl::*;
 pub use schema::*;

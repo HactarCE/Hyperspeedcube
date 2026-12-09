@@ -57,44 +57,53 @@ impl<'a> DeserCtx<'a> {
         }
     }
 
+    /// Adds a warning for each entry in `node`, if any are present.
+    pub fn warn_all_entries_unused(&mut self, node: &kdl::KdlNode) {
+        let mut arg_index = 0;
+        for entry in node.entries() {
+            self.warn_unused_entry(&mut arg_index, entry);
+        }
+    }
+    /// Adds a warning for an unused entry.
+    pub fn warn_unused_entry(&mut self, arg_index: &mut usize, entry: &kdl::KdlEntry) {
+        match entry.name() {
+            Some(k) => self.warn_unknown_property(k.value(), entry.span()),
+            None => {
+                self.warn_unused_arg(*arg_index, entry.span());
+                *arg_index += 1;
+            }
+        }
+    }
     /// Adds a warning: "expected node name {expected:?}"
-    #[doc(hidden)]
     pub fn warn_wrong_node_name(&mut self, expected: &str, got: &str, span: SourceSpan) {
         let msg = format!("expected node name {expected:?}; got {got:?}");
         self.warn(span, msg);
     }
     /// Adds a warning: "invalid value"
-    #[doc(hidden)]
     pub fn warn_invalid(&mut self, span: SourceSpan) {
         self.warn(span, "invalid value");
     }
     /// Adds a warning: "unknown property {k:?}"
-    #[doc(hidden)]
     pub fn warn_unknown_property(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown property {k:?}"));
     }
     /// Adds a warning: "unknown child {k:?}"
-    #[doc(hidden)]
     pub fn warn_unknown_child(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown child {k:?}"));
     }
     /// Adds a warning: "unknown node name {k:?}"
-    #[doc(hidden)]
     pub fn warn_unknown_node_name(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown node name {k:?}"));
     }
     /// Adds a warning: "unused argument #{index}"
-    #[doc(hidden)]
     pub fn warn_unused_arg(&mut self, index: usize, span: SourceSpan) {
         self.warn(span, format!("unused argument #{index}"));
     }
     /// Adds a warning: "unused children"
-    #[doc(hidden)]
     pub fn warn_unused_children(&mut self, span: SourceSpan) {
         self.warn(span, "unused children");
     }
     /// Adds a warning: "missing {thing_missing:?}"
-    #[doc(hidden)]
     pub fn warn_missing(&mut self, thing_missing: &str, span: SourceSpan) {
         self.warn(span, format!("missing {thing_missing:?}"));
     }
