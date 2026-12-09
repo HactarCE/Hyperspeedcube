@@ -69,6 +69,23 @@ pub fn define_in(builtins: &mut Builtins<'_>) -> Result<()> {
         ("rev", |_, s: Str| -> Str {
             s.chars().rev().collect::<EcoString>()
         }),
+        ("split", |ctx, s: Str, separator: Str| -> ListOf<&str> {
+            s.split(&*separator)
+                .map(|substr| (substr, ctx.caller_span))
+                .collect()
+        }),
+        (
+            "replace",
+            |_, haystack: Str, needle: Str, replacement: Str| -> Str {
+                haystack.replace(&needle, &replacement)
+            }
+        ),
+        ("substr", |_, s: Str, start: usize, end: usize| -> Str {
+            s.chars()
+                .skip(start)
+                .take(end.saturating_sub(start))
+                .collect()
+        }),
     ])?;
 
     // Regex functions
@@ -112,12 +129,10 @@ pub fn define_in(builtins: &mut Builtins<'_>) -> Result<()> {
             regex: Spanned<Str>,
             replacement: Str,
         ) -> Str {
-            haystack.replace(
-                &ctx.runtime
-                    .compile_regex(regex)?
-                    .replace(&haystack, &*replacement),
-                &replacement,
-            )
+            ctx.runtime
+                .compile_regex(regex)?
+                .replace_all(&haystack, &*replacement)
+                .into()
         }
     ])?;
     Ok(())

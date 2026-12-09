@@ -26,3 +26,19 @@ assert_eq("\"quoted\"", r#""quoted""#)
 // `r` is still a valid identifier
 r = 3
 assert_eq(r, 3)
+
+// regex split/replace
+assert_eq("this  was\t a\n\ttriumph".split_regex(r"\s+"), ["this", "was", "a", "triumph"])
+assert_eq("a1δ23b4".replace_regex(r"\d", r"_$0/"), "a_1/δ_2/_3/b_4/")
+
+// non-regex split/replace
+assert_eq(".split..by.dot".split("."), ["", "split", "", "by", "dot"])
+assert_eq(".replace..the.dots".replace(".", "_/"), "_/replace_/_/the_/dots")
+
+assert_eq("ΓaΔbΘcΛd".substr(4, 7), "ΘcΛ")
+assert_eq("ΓaΔbΘcΛd".substr(0, 20000), "ΓaΔbΘcΛd")
+assert_eq("ΓaΔbΘcΛd".substr(7, 4), "")
+assert_eq("ΓaΔbΘcΛd".substr(0, 0), "")
+__eval_to_error(fn() { "ΓaΔbΘcΛd".substr(-2, 0) })
+__eval_to_error(fn() { "ΓaΔbΘcΛd".substr(0, -2) })
+assert_eq("ΓaΔbΘcΛd".substr(10000, 20000), "")
