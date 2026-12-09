@@ -1,0 +1,165 @@
+// HSC 2.0.0-zeta.12 puzzles
+
+fn replace_all_named_points(m: Map, f: Fn) -> Map { map(m, fn(k, v) { replace_all_named_points(v, f) }) }
+fn replace_all_named_points(l: List, f: Fn) -> List { map(l, fn(e) { replace_all_named_points(e, f) }) }
+fn replace_all_named_points(s: Str, f: Fn) -> Str { s.split("_").map(fn(named_point_name) { f(named_point_name) }).join("_") }
+fn replace_all_named_points(x: Null | Bool | Num, _f: Fn) { x }
+
+// Cubes
+add_puzzle_migration("ft_cube@1",               [Int], fn(n) { "cube_ft@1(${n})" })
+
+// Hypercubes
+add_puzzle_migration("ft_hypercube@1",          [Int], fn(n) { "hypercube_ft@1(${n})" })
+
+/// Returns a list of the characters present in `s1` but not `s2`
+fn charset_subtract(s1: Str, s2: Str) -> List[Str] { s1.chars().filter(fn(c) { not s2.contains(c) }) }
+
+/// Maps a twist `βA_βB_βC_βD` to `βA_E` (and all symmetric variations).
+fn map_simplex_β_to_vert(family: Str) -> Str {
+    remaining_letters = "ABCDE".chars().filter(fn(c) { not family.contains(c) })
+    return ([family.split("_")[0]] ++ remaining_letters).join("_")
+}
+
+/// Maps a twist `A_B_C_D` to `A_E` (and all symmetric variations).
+fn map_simplex_vert_to_missing(family: Str) -> Str {
+    remaining_letters = "ABCDE".chars().filter(fn(c) { not family.contains(c) })
+    return ([family.split("_")[0]] ++ remaining_letters.map(fn(c) { "β" ++ c })).join("_")
+}
+
+// 4-simplices
+fn migrate_simplex_point(s: Str) -> Str {
+    #{
+        // Faces
+        BL = "A",
+        BR = "B",
+        F = "C",
+        D = "D",
+        O = "E",
+        // Vertices
+        R = "βA",
+        L = "βB",
+        B = "βC",
+        U = "βD",
+        I = "βE",
+    }[s]
+}
+fn migrate_simplex_move(m: Map) -> Map {
+    m = replace_all_named_points(m, migrate_simplex_point)
+    if m.family.len() >= 7 {
+        // The twist can be expressed more simply using fewer points. It matches
+        // one of the regexes `β._β._β._β.`, `β._β._β.`, or `._._._.`
+        other_chars = charset_subtract("ABCDE", m.family)
+        if not m.family.contains("β") {
+            m.multiplier *= -1
+        }
+        // E.g., convert `βA_βB_βC_βD` to `βA_E`
+        m.family = ([m.family.split("_")[0]] ++ other_chars).join("_")
+    }
+    return m
+}
+add_puzzle_migration(
+    "ft_4_simplex_a@1",
+    [Int],
+    fn(n) { "4simplex_a@1(${n})" },
+    migrate_move_fn = migrate_simplex_move,
+)
+add_puzzle_migration(
+    "ft_4_simplex_b@1",
+    [Int],
+    fn(n) { "4simplex_b@1(${n})" },
+    migrate_move_fn = migrate_simplex_move,
+)
+add_puzzle_migration(
+    "ft_4_simplex_c@1",
+    [],
+    fn() { "4simplex_c@1" },
+    migrate_move_fn = migrate_simplex_move,
+)
+add_puzzle_migration(
+    "ft_4_simplex_d@1",
+    [Int],
+    fn(n) { "4simplex_d@1(${n})" },
+    migrate_move_fn = migrate_simplex_move,
+)
+add_puzzle_migration(
+    "ft_4_simplex_pyraminx@1",
+    [Int],
+    fn(n) { "4simplex_pyraminx@1(${n})" },
+    migrate_move_fn = migrate_simplex_move,
+)
+
+// Duoprisms (4D)
+fn migrate_duoprism_move(m: Map) -> Map {
+    replace_all_named_points(m, fn(named_point) {
+        if named_point.matches_regex("^[ηε]") {
+            // Polygon x Polygon
+            return named_point.replace_regex(r"ε", r"a").replace_regex(r"η", r"b")
+        } else {
+            return #{
+                ωA = "aBC", ωB = "aAC", ωC = "aAB", // Triangle x Polygon
+                ψA = "bBC", ψB = "bAC", ψC = "bAB", // Polygon x Triangle
+            }[named_point] ?? error("unknown named point `${named_point}`")
+        }
+    })
+}
+add_puzzle_migration(
+    "ft_polygonal_duoprism@1",
+    [Int, Int, Int, Int],
+    fn(na, nb, la, lb) {
+        "product@1([\
+            ngon_ft_shallow@1(${na}, ${la}),\
+            ngon_ft_shallow@1(${nb}, ${lb})\
+        ])"
+    },
+    migrate_move_fn = migrate_duoprism_move,
+)
+add_puzzle_migration(
+    "ft_polygonal_duoprism_3_minx@1",
+    [Int, Int, Int],
+    fn(na, la, lb) {
+        "product@1([\
+            ngon_ft_shallow@1(${na}, ${la}),\
+            ngon_ft_layered@1(3, ${lb})
+        ])"
+    },
+    migrate_move_fn = migrate_duoprism_move,
+)
+add_puzzle_migration(
+    "ft_polygonal_duoprism_3_minx_3_minx@1",
+    [Int, Int],
+    fn(la, lb) {
+        "product@1([ngon_ft_layered@1(3, ${la}), ngon_ft_layered@1(3, ${lb})])"
+    },
+    migrate_move_fn = migrate_duoprism_move,
+)
+
+// Prisms (3D)
+fn migrate_prism_move(m: Map) -> Map {
+    replace_all_named_points(m, fn(named_point) {
+        if named_point.starts_with("F") {
+            // Polygon x Line
+            return named_point.replace_regex(r"^F", r"a")
+        } else {
+            return #{
+                U  = "bA",  D  = "bB",              // Polygon x Line
+                VA = "aBC", VB = "aAC", VC = "aAB", // Triangle x Line
+            }[named_point]
+        }
+    })
+}
+add_puzzle_migration(
+    "ft_polygonal_prism@1",
+    [Int, Int, Int],
+    fn(n, w, h) {
+        "product@1([ngon_ft_shallow@1(${n}, ${w}), line@1(${h})])"
+    },
+    migrate_move_fn = migrate_prism_move,
+)
+add_puzzle_migration(
+    "ft_triminx_prism@1",
+    [Int, Int],
+    fn(w, h) {
+        "product@1([ngon_ft_layered@1(3, ${w}), line@1(${h})])"
+    },
+    migrate_move_fn = migrate_prism_move,
+)

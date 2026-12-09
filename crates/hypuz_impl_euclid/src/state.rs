@@ -188,6 +188,24 @@ impl ProductPuzzleState {
             .intersecting_layers(min..max)
             .unwrap_or_default()
     }
+
+    /// Returns whether two twists are equivalent on the puzzle.
+    ///
+    /// Returns an error if either twist is invalid.
+    pub fn twist_eq(
+        &self,
+        twist1: &Move,
+        twist2: &Move,
+    ) -> Result<bool, crate::twist_system::TwistError> {
+        let resolved1 = self.twists.resolve_twist(twist1)?;
+        let resolved2 = self.twists.resolve_twist(twist2)?;
+
+        Ok(resolved1.is_equivalent_to(&resolved2) && {
+            let axis = resolved1.primary;
+            let axis_layers = self.ty.axis_layers[axis];
+            twist1.layers.to_layer_mask(axis_layers) == twist2.layers.to_layer_mask(axis_layers)
+        })
+    }
 }
 
 /// Puzzle render data for an N-dimensional Euclidean puzzle.

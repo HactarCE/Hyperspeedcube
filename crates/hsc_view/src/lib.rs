@@ -21,3 +21,6 @@ pub use view::{
 ///
 /// TODO: reword this and move it to preferences
 pub const TWIST_DRAG_SPEED: f32 = 2.0;
+
+#[cfg(test)]
+mod tests;

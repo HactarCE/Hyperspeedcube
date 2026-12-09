@@ -16,11 +16,3 @@ pub fn parse_zeta12_id(id_str: &str) -> Option<CatalogId> {
         Some(CatalogId::new(id_str.parse::<CatalogWord>().ok()?, [], []))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_name() {}
-}

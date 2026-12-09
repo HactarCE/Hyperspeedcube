@@ -43,7 +43,6 @@ pub fn deserialize(s: &str) -> Result<(schema::latest::LogFile, Vec<Warning>), E
     }
 
     let log_file = match version {
-        1 => todo!("log file v1"),
         2 => schema::v2::deserialize(doc, &mut warnings)?,
         3 => schema::v3::deserialize(doc, &mut warnings)?,
         _ => return Err(Error::UnsupportedVersion),

@@ -568,6 +568,7 @@ impl SymmetricTwistSystemComponent {
 }
 
 /// Twist family that has been resolved to a geometric transform.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedTwistTransform {
     /// Axis of the twist.
     pub primary: Axis,
@@ -638,6 +639,14 @@ impl ResolvedTwistTransform {
             // negate angle for clockwise
             Motor::from_angle_around_3d_vector(&axis_vectors.vectors_by_id[self.primary], -angle)
         })
+    }
+
+    /// Returns whether `self` and `other` have equivalent effects on the
+    /// puzzle.
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        self.primary == other.primary
+            && self.group_elem == other.group_elem
+            && self.jumble_angle == other.jumble_angle
     }
 }
 
