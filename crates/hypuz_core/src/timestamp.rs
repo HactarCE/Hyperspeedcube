@@ -4,6 +4,9 @@ use chrono::{DateTime, SubsecRound, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Type used for UTC timestamps in log files.
+///
+/// This is a newtype for `DateTime<Utc>` that displays in RFC3339 format with
+/// `Z` for timezone offset.
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Timestamp(pub DateTime<Utc>);
 impl fmt::Display for Timestamp {

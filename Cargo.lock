@@ -2908,6 +2908,7 @@ dependencies = [
  "hypuz_core",
  "kdl",
  "log",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

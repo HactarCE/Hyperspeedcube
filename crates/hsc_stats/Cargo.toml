@@ -25,3 +25,4 @@ hypuz_core.workspace = true
 eyre.workspace = true
 kdl.workspace = true
 log.workspace = true
+thiserror.workspace = true
