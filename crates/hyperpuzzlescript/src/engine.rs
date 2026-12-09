@@ -25,8 +25,9 @@ use std::sync::Arc;
 
 use ecow::string::ToEcoString;
 use hypuz_core::{
-    BuildCtx, CatalogBuilder, CatalogObject, Generator, GeneratorParam, GeneratorParamValidation,
-    GeneratorSubsetParam, TypedCatalogIdValue, VersionedCatalogWord,
+    BuildCtx, CatalogBuilder, CatalogIdValue, CatalogObject, Generator, GeneratorParam,
+    GeneratorParamError, GeneratorParamValidation, GeneratorSubsetParam, TypedCatalogIdValue,
+    VersionedCatalogWord,
 };
 use itertools::Itertools;
 
@@ -152,7 +153,7 @@ impl HpsGenerator {
     /// Constructs a [`Generator`] with custom parameter validation.
     ///
     /// See [`Self::make_generator()`] for details.
-    pub fn make_generator_with_validation<T: CatalogObject>(
+    fn make_generator_with_validation<T: CatalogObject>(
         &self,
         eval_tx: &EvalRequestTx,
         validation: GeneratorParamValidation,
@@ -166,19 +167,19 @@ impl HpsGenerator {
         let tx = eval_tx.clone();
         let self_kwargs = Arc::new(self.kwargs.clone());
         let generate = Arc::new(generate);
+        let special_case_for_empty_args = validation.allow_empty;
         Arc::new(Generator {
             id: self.id.clone(),
             params: g.as_ref().map(|g| g.params.clone()).unwrap_or(vec![]),
             subset_params,
             validation,
             generate: Box::new(move |build_ctx| {
+                let do_empty_args_special_case =
+                    special_case_for_empty_args && build_ctx.id().args().is_empty();
                 if let Some(g) = &g
-                    && !build_ctx.id().args().is_empty()
+                    && !do_empty_args_special_case
                 {
-                    let args: Vec<Value> = std::iter::zip(&g.params, build_ctx.id().args())
-                        .map(|(param, arg)| param.typed_value(arg.clone()))
-                        .map_ok(|v| param_value_into_hps(&v))
-                        .try_collect()?;
+                    let args = generator_param_values_into_hps(&g.params, build_ctx.id().args())?;
 
                     let gen_fn = Arc::clone(&g.gen_fn);
                     let gen_fn_span = g.gen_fn_span;
@@ -242,7 +243,7 @@ impl HpsGenerator {
         self.make_generator_with_validation(
             eval_tx,
             GeneratorParamValidation { allow_empty: true },
-            vec![], // todo
+            vec![], // TODO: add subset params
             move |build_ctx, tx, kwargs| {
                 if build_ctx.id().args().is_empty() {
                     Ok(Arc::clone(&default))
@@ -272,20 +273,30 @@ impl HpsGenerator {
         self.make_generator_with_validation(
             eval_tx,
             GeneratorParamValidation { allow_empty: false },
-            vec![], //todo
+            vec![], // TODO: add subset params
             generate,
         )
     }
 }
 
-pub(super) fn param_value_into_hps(value: &TypedCatalogIdValue) -> Value {
+pub(crate) fn generator_param_values_into_hps(
+    params: &[GeneratorParam],
+    param_values: &[CatalogIdValue],
+) -> Result<Vec<Value>, Box<GeneratorParamError>> {
+    std::iter::zip(params, param_values)
+        .map(|(param, arg)| param.typed_value(arg.clone()))
+        .map_ok(|v| generator_param_value_into_hps(&v))
+        .collect()
+}
+
+fn generator_param_value_into_hps(value: &TypedCatalogIdValue) -> Value {
     match value {
         TypedCatalogIdValue::Id(id) => ValueData::Str(id.to_eco_string()),
         TypedCatalogIdValue::Bool(b) => ValueData::Bool(*b),
         TypedCatalogIdValue::Int(i) => ValueData::Num(*i as Num),
-        TypedCatalogIdValue::List(l) => {
-            ValueData::List(Arc::new(l.iter().map(param_value_into_hps).collect()))
-        }
+        TypedCatalogIdValue::List(l) => ValueData::List(Arc::new(
+            l.iter().map(generator_param_value_into_hps).collect(),
+        )),
     }
     .at(crate::BUILTIN_SPAN)
 }

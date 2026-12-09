@@ -133,7 +133,7 @@ pub fn define_in(
                             })()
                             .map_err(|e| {
                                 ctx.runtime.report_diagnostic(e);
-                                eyre!("error executing color system hook")
+                                eyre!("error executing color system hook; see HPS logs")
                             })
                         })??;
 

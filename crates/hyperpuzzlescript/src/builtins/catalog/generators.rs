@@ -9,7 +9,7 @@ use itertools::Itertools;
 
 use crate::engine::{HpsGenerator, HpsGeneratorFn};
 use crate::util::{ListOrVal, pop_map_key};
-use crate::{ErrorExt, EvalCtx, FnValue, Map, Result, Spanned, Type, Value};
+use crate::{Error, ErrorExt, EvalCtx, FnValue, FullDiagnostic, Map, Result, Spanned, Type, Value};
 
 pub(super) fn hps_generator_from_kwargs(
     ctx: &mut EvalCtx<'_>,
@@ -65,17 +65,25 @@ fn param_from_map((map, map_span): Spanned<Arc<Map>>) -> Result<GeneratorParam> 
             min: pop_map_key(&mut map, map_span, "min")?,
             max: pop_map_key(&mut map, map_span, "max")?,
         },
-        other => {
-            let allowed_types = &[Type::Int];
-            return Err(format!(
-                "invalid type {other} for generator parameter; allowed types: {allowed_types:?}",
-            )
-            .at(ty_span));
-        }
+        other => return Err(invalid_generator_param_type_error((other, ty_span))),
     };
+
+    if !map.contains_key("default") {
+        return Err(Error::MissingRequiredMapKey {
+            key: "default".into(),
+        }
+        .at(map_span));
+    }
     let default = param_value_from_hps(&ty, &name, pop_map_key(&mut map, map_span, "default")?)?
         .into_untyped();
+
     Ok(GeneratorParam { name, ty, default })
+}
+
+pub(super) fn invalid_generator_param_type_error((ty, ty_span): Spanned<Type>) -> FullDiagnostic {
+    let allowed_types = &[Type::Int];
+    format!("invalid type {ty} for generator parameter; allowed types: {allowed_types:?}")
+        .at(ty_span)
 }
 
 fn param_value_from_hps(
