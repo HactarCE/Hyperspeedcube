@@ -49,10 +49,13 @@ impl VerificationOptions {
 /// Returns the timestamp signature for a solve that marks it as having been
 /// completed by the current time.
 ///
+/// The signature is base64-encoded and has redundant CA certificates removed,
+/// for use in [`Solve::tsa_signature_v4`].
+///
 /// **This function blocks while waiting for a response from the Time Stamp
 /// Authority.**
 pub fn timestamp(digest: &[u8]) -> timecheck::tsa::TsaSetResult<String> {
-    Ok(TSA_SET.timestamp(digest)?.to_string())
+    Ok(TSA_SET.timestamp(digest)?.to_base64_string())
 }
 
 /// Verifies a log file.
@@ -258,7 +261,15 @@ pub fn verify(
         #[expect(deprecated)] // old digest methods
         let completion = if options.verify_completion_timestamp {
             let timestamp_result: timecheck::tsa::TsaSetResult<_> =
-                if let Some(signature) = &solve.tsa_signature_v3 {
+                if let Some(signature) = &solve.tsa_signature_v4 {
+                    timecheck::tsa::Signature::from_base64_str(signature)
+                        .map_err(|e| timecheck::tsa::TsaError::Other(e.into()).into())
+                        .and_then(|sig| {
+                            let expected_digest = solve.digest_v3();
+                            TSA_SET.verify(&expected_digest, &sig)?;
+                            Ok(sig.timestamp()?)
+                        })
+                } else if let Some(signature) = &solve.tsa_signature_v3 {
                     timecheck::tsa::Signature::from_str(signature)
                         .map_err(|e| timecheck::tsa::TsaError::Other(e.into()).into())
                         .and_then(|sig| {

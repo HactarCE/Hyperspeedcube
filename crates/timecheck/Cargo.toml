@@ -27,8 +27,12 @@ hex-literal = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 
 # TSA-only
+base64 = { workspace = true, optional = true }
+cms = { workspace = true, optional = true }
+der = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 tsp-http-client = { workspace = true, optional = true }
+x509-tsp = { workspace = true, optional = true }
 
 [dev-dependencies]
 sha2.workspace = true
@@ -36,4 +40,11 @@ sha2.workspace = true
 [features]
 default = ["drand", "tsa"]
 drand = ["drand-verify", "hex-literal", "ureq"]
-tsa = ["tempfile", "tsp-http-client"]
+tsa = [
+    "base64",
+    "cms",
+    "der",
+    "tempfile",
+    "tsp-http-client",
+    "x509-tsp",
+]

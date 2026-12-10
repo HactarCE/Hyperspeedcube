@@ -108,6 +108,8 @@ pub struct PuzzleSimulation {
 
     /// Timestamp signature, if any.
     pub tsa_signature_v3: Option<String>,
+    /// Timestamp signature using the compact encoding, if any.
+    pub tsa_signature_v4: Option<String>,
     /// Whether the solve has been saved to the autonamed file after completion.
     ///
     /// This field is only intended for use by downstream users of the crate; it
@@ -177,6 +179,7 @@ impl PuzzleSimulation {
             last_log_file: None,
 
             tsa_signature_v3: None,
+            tsa_signature_v4: None,
             saved_to_autonamed_file: false,
             leaderboard_url: None,
 
@@ -1054,6 +1057,7 @@ impl PuzzleSimulation {
             tsa_signature_v1: None,
             tsa_signature_v2: None,
             tsa_signature_v3: self.tsa_signature_v3.clone(),
+            tsa_signature_v4: self.tsa_signature_v4.clone(),
         }
     }
     /// Loads a log file from a string.
@@ -1081,6 +1085,7 @@ impl PuzzleSimulation {
             tsa_signature_v1: _,
             tsa_signature_v2: _,
             tsa_signature_v3,
+            tsa_signature_v4,
         } = solve;
 
         log::trace!("Loading file ...");
@@ -1213,6 +1218,7 @@ impl PuzzleSimulation {
             ret.has_been_reloaded_since_first_solved = true;
         }
         ret.tsa_signature_v3 = tsa_signature_v3.clone();
+        ret.tsa_signature_v4 = tsa_signature_v4.clone();
 
         ret.skip_twist_animations();
 

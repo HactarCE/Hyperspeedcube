@@ -127,6 +127,10 @@ pub struct Solve {
     /// Time Stamp Authority signature using [`Solve::digest_v3()`].
     #[kdl(child("tsa_signature_v3"), optional)]
     pub tsa_signature_v3: Option<String>,
+    /// Time Stamp Authority signature using [`Solve::digest_v3()`], encoded as
+    /// base64 with redundant CA certificates removed.
+    #[kdl(child("tsa_signature_v4"), optional)]
+    pub tsa_signature_v4: Option<String>,
 }
 
 impl Solve {

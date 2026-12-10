@@ -101,6 +101,7 @@ mod tests {
                 tsa_signature_v1: None,
                 tsa_signature_v2: None,
                 tsa_signature_v3: None,
+                tsa_signature_v4: None,
             }],
         };
         std::thread::sleep(std::time::Duration::from_millis(10)); // force timestamp to change

@@ -126,7 +126,7 @@ impl SolveSummaryModal {
 
         // Immediately timestamp if not yet timestamped
         let mut timestamp_signature = RequestState::Ok(None);
-        if solve.tsa_signature_v3.is_none() {
+        if solve.tsa_signature_v4.is_none() {
             if prefs.online_mode {
                 try_timestamp(&mut timestamp_signature, Arc::clone(&digest));
             } else {
@@ -396,8 +396,10 @@ impl SolveSummaryModal {
         self.timestamp_signature.try_recv();
         if let RequestState::Ok(signature @ Some(_)) = &mut self.timestamp_signature {
             let mut sim = self.sim.lock();
-            sim.tsa_signature_v3 = signature.take();
-            self.solve.tsa_signature_v3 = sim.tsa_signature_v3.clone();
+            sim.tsa_signature_v3 = None;
+            sim.tsa_signature_v4 = signature.take();
+            self.solve.tsa_signature_v3 = None;
+            self.solve.tsa_signature_v4 = sim.tsa_signature_v4.clone();
 
             // Mark as not yet saved
             self.save_result = None;

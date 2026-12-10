@@ -6462,7 +6462,10 @@ dependencies = [
 name = "timecheck"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
+ "cms",
+ "der",
  "drand-verify",
  "hex",
  "hex-literal",
@@ -6472,6 +6475,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tsp-http-client",
  "ureq",
+ "x509-tsp",
 ]
 
 [[package]]

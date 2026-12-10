@@ -42,10 +42,16 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
+use base64::prelude::*;
 use chrono::{DateTime, Utc};
+use cms::cert::CertificateChoices;
+use cms::cert::x509::Certificate;
+use cms::signed_data::{CertificateSet, SignedData, SignerIdentifier};
+use der::{Any, Decode, Encode};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tsp_http_client::TimeStampResponse;
+use x509_tsp::TimeStampResp;
 
 /// Result type returned by [`Tsa`] operations.
 pub type TsaResult<T, E = TsaError> = std::result::Result<T, E>;
@@ -206,6 +212,74 @@ impl Signature {
     pub fn timestamp(&self) -> TsaResult<DateTime<Utc>> {
         Ok(TimeStampResponse::new(self.0.clone()).datetime()?)
     }
+
+    /// Returns the signature encoded as base64.
+    pub fn to_base64_string(&self) -> String {
+        BASE64_STANDARD.encode(&self.0)
+    }
+
+    /// Parses a base64-encoded signature.
+    pub fn from_base64_str(s: &str) -> Result<Self, base64::DecodeError> {
+        BASE64_STANDARD.decode(s.trim()).map(Self)
+    }
+}
+
+/// Removes certificates that duplicate the trusted certificates in `pem` from a
+/// DER-encoded RFC 3161 `TimeStampResp`.
+///
+/// The signature's signer usually includes its whole certificate chain, but the
+/// trusted certificates are already embedded in this crate for verification.
+/// Certificates are matched by subject and public key, which also handles
+/// cross-signed roots such as DigiCert's.
+///
+/// Returns `None` if the response cannot be parsed or nothing would be removed.
+fn remove_redundant_certs(der: &[u8], pem: &str) -> Option<Vec<u8>> {
+    let mut response = TimeStampResp::from_der(der).ok()?;
+    let token = response.time_stamp_token.as_mut()?;
+    let mut signed_data = SignedData::from_der(&token.content.to_der().ok()?).ok()?;
+
+    let trust_anchors = Certificate::load_pem_chain(pem.as_bytes()).ok()?;
+    let certs = signed_data.certificates.as_ref()?;
+
+    let kept = certs
+        .0
+        .iter()
+        .filter(|choice| {
+            let CertificateChoices::Certificate(cert) = choice else {
+                return true;
+            };
+            let tbs = &cert.tbs_certificate;
+
+            // Never remove the signer's own certificate.
+            let is_signer = signed_data
+                .signer_infos
+                .0
+                .iter()
+                .any(|signer| match &signer.sid {
+                    SignerIdentifier::IssuerAndSerialNumber(sid) => {
+                        sid.issuer == tbs.issuer && sid.serial_number == tbs.serial_number
+                    }
+                    SignerIdentifier::SubjectKeyIdentifier(_) => false,
+                });
+            if is_signer {
+                return true;
+            }
+
+            !trust_anchors.iter().any(|anchor| {
+                anchor.tbs_certificate.subject == tbs.subject
+                    && anchor.tbs_certificate.subject_public_key_info == tbs.subject_public_key_info
+            })
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    if kept.is_empty() || kept.len() == certs.0.len() {
+        return None;
+    }
+    signed_data.certificates = Some(CertificateSet::try_from(kept).ok()?);
+
+    let signed_data_der = signed_data.to_der().ok()?;
+    token.content = Any::from_der(&signed_data_der).ok()?;
+    response.to_der().ok()
 }
 
 impl Tsa {
@@ -217,7 +291,10 @@ impl Tsa {
     pub fn timestamp(&self, digest: &[u8]) -> TsaResult<Signature> {
         let response =
             tsp_http_client::request_timestamp_for_digest(&self.base_url, &hex::encode(digest))?;
-        Ok(Signature(response.as_der_encoded().to_vec()))
+        let der = response.as_der_encoded();
+        Ok(Signature(
+            remove_redundant_certs(der, &self.pem).unwrap_or_else(|| der.to_vec()),
+        ))
     }
 
     /// Verifies the digest using `openssl` on the command line and returns
@@ -262,6 +339,13 @@ mod tests {
     #[test]
     fn test_default_tsas() -> TsaSetResult<()> {
         test_tsa_set_with_config(TsaSet::DEFAULT)
+    }
+
+    #[test]
+    fn test_base64_signature_roundtrip() {
+        let signature = Signature(vec![0x00, 0x01, 0xfe, 0xff]);
+        let base64 = signature.to_base64_string();
+        assert_eq!(Signature::from_base64_str(&base64).unwrap(), signature);
     }
 
     #[test]
