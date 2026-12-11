@@ -1,6 +1,8 @@
-//! Schema version 2 of the statistics file.
+//! Statistics file format V2, introduced in 2.0.0-zeta.13.
 //!
-//! This version added a `version` node to the file.
+//! Changes:
+//!
+//! - Added `version` node
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

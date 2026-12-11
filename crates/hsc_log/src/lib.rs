@@ -7,7 +7,7 @@ use hyperkdl::Warning;
 use kdl::{KdlDocument, KdlError};
 
 mod proxy;
-mod schema;
+pub mod schema;
 pub mod util;
 pub mod verify;
 

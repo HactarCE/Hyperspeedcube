@@ -1,3 +1,5 @@
+//! Statistics file format V1, deprecated in 2.0.0-zeta.13.
+
 use hyperkdl::{DocSchemaProxy, TrivialProxy, Warning};
 use kdl::*;
 

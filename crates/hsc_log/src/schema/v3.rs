@@ -1,3 +1,9 @@
+//! Log file format V3, introduced in 2.0.0-zeta.13.
+//!
+//! Changes:
+//!
+//! - Updated catalog ID syntax from `gen:arg1,arg2` to `gen(arg1,arg2)`
+
 use hyperkdl::{DocSchema, Warning};
 use hypuz_core::{LayerMask, ScrambleParams, ScrambleType, Timestamp};
 use itertools::Itertools;

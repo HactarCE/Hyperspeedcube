@@ -1,3 +1,5 @@
+//! Log file format schemas.
+
 pub mod v2;
 pub mod v3;
 

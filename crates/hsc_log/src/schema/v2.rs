@@ -1,3 +1,5 @@
+//! Log file format V2, deprecated in 2.0.0-zeta.13.
+
 use hyperkdl::Warning;
 use kdl::*;
 

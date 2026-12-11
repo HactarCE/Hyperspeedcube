@@ -12,8 +12,8 @@ crates/hyperspeedcube/src/locales.rs
 lint_output.txt
 
 # Application data
-hsc2-prefs.yaml
-hsc2-stats.kdl
+hsc2-prefs*
+hsc2-stats*
 hsc2-token
 solves/
 crash_*.log
