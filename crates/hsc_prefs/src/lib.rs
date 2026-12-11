@@ -6,11 +6,13 @@
 #![allow(missing_docs)] // too many things to document
 
 use std::collections::BTreeMap;
+use std::hash::Hash;
 use std::sync::LazyLock;
 
 use bitvec::vec::BitVec;
 use eyre::{OptionExt, eyre};
 use hypuz_core::{PerspectiveDim, Puzzle, Rgb};
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 mod animation;
@@ -336,9 +338,40 @@ pub struct PieceFilter {
     pub hidden_opacity: Option<f32>,
 }
 
+/// Modifies `map` to ensure that it contains exactly the keys in
+/// `expected_keys`, in the same order.
+///
+/// Entries are reordered, deleted, or added (using `V::default()`) as
+/// needed.
+///
+/// Returns `true` if `map` was modified.
+pub fn enforce_map_keys<'a, K, V, Q>(
+    map: &mut IndexMap<K, V>,
+    expected_keys: impl Clone + IntoIterator<Item = &'a Q>,
+) -> bool
+where
+    K: Hash + Eq + Clone + PartialEq<Q>,
+    Q: 'a + Clone + Into<K>,
+    V: Default,
+{
+    if !itertools::equal(map.keys(), expected_keys.clone()) {
+        *map = expected_keys
+            .into_iter()
+            .map(|q| {
+                let key: K = q.clone().into();
+                let value = map.swap_remove(&key).unwrap_or_default();
+                (key, value)
+            })
+            .collect();
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use indexmap::IndexMap;
+    use super::*;
 
     #[test]
     fn test_yaml_preserves_map_order() {
@@ -354,5 +387,34 @@ mod tests {
         for (i, &v) in deserialized.values().enumerate() {
             assert_eq!(i, v);
         }
+    }
+
+    #[test]
+    fn test_enforce_map_keys() {
+        type Map = IndexMap<&'static str, i32>;
+
+        let a = ("a", 10);
+        let b = ("b", 20);
+        let c = ("c", 30);
+        let d = ("d", 40);
+        let e = ("e", 50);
+
+        let mut map = Map::from_iter([a, b, c, d, e]);
+
+        assert!(!enforce_map_keys(&mut map, &["a", "b", "c", "d", "e"]));
+        assert_eq!(map, Map::from_iter([a, b, c, d, e]));
+
+        assert!(enforce_map_keys(&mut map, &["b", "d", "z", "c"]));
+        assert_eq!(map, Map::from_iter([b, d, ("z", 0), c]));
+
+        assert!(enforce_map_keys(&mut map, &["b", "z", "d", "c"]));
+        assert_eq!(map, Map::from_iter([b, ("z", 0), d, c]));
+
+        let empty: [&str; 0] = [];
+        assert!(enforce_map_keys(&mut map, &empty));
+        assert_eq!(map, Map::new());
+
+        assert!(!enforce_map_keys(&mut map, &empty));
+        assert_eq!(map, Map::new());
     }
 }

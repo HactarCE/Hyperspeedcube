@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashMap, btree_map};
+use std::collections::{BTreeMap, btree_map};
 use std::hash::Hash;
 
 use hypuz_core::notation::Str;
-use hypuz_core::{Color, ColorSystem, PaletteColor, Rgb};
+use hypuz_core::{ColorSystem, PaletteColor, Rgb};
 use indexmap::IndexMap;
 use itertools::Itertools;
 
@@ -242,37 +242,17 @@ impl GlobalColorPalette {
     }
 
     /// Modifies a color scheme if necessary to ensure that it is valid for its
-    /// color system and the current global palette. Returns `true` if it was
-    /// modified.
+    /// color system and the current global palette. Returns whether the color
+    /// scheme was modified.
     #[must_use]
     pub fn ensure_color_scheme_is_valid_for_color_system(
         &self,
         scheme: &mut ColorScheme,
         color_system: &ColorSystem,
     ) -> bool {
-        let mut changed = false;
-
-        let names_match = itertools::equal(scheme.keys(), color_system.names.list().iter_values());
-        if !names_match {
-            changed = true;
-            let mut palette_colors: HashMap<Color, PaletteColor> = std::mem::take(scheme)
-                .into_iter()
-                .filter_map(|(k, v)| Some((color_system.names.lookup(&k)?, v)))
-                .collect();
-            *scheme = color_system
-                .names
-                .list()
-                .iter()
-                .map(|(id, name)| {
-                    let palette_color = palette_colors.remove(&id).unwrap_or(PaletteColor::Unknown);
-                    (name.clone(), palette_color)
-                })
-                .collect();
-        }
-
-        changed |= hypuz_core::ensure_color_scheme_is_valid(scheme.values_mut(), |c| self.has(c));
-
-        changed
+        // Intentionally use non-short-circuiting `|` for the side effects.
+        crate::enforce_map_keys(scheme, &**color_system.names.list())
+            | hypuz_core::ensure_color_scheme_is_valid(scheme.values_mut(), |c| self.has(c))
     }
 
     #[expect(clippy::type_complexity)]
