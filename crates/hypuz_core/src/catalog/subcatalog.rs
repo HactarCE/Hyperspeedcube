@@ -1,73 +1,12 @@
 use super::*;
 
-pub(super) struct FallbackGenerator<T> {
-    /// ID validator, to avoid cache entries for obvious errors.
-    pub validate_and_canonicalize_id:
-        Box<dyn Send + Sync + Fn(&Catalog, CatalogId) -> Result<CatalogId>>,
-    /// Generate
-    pub generate: GenerateFn<T>,
-    /// Whether to include the "generating {type} `{object}`" task from the task
-    /// stack when using the fallback generator.
-    pub include_task: bool,
-}
-
-pub(super) enum MaybeFallbackGenerator<T> {
-    NotFallback(Arc<Generator<T>>),
-    Fallback(Arc<FallbackGenerator<T>>),
-}
-
-impl<T: CatalogObject> MaybeFallbackGenerator<T> {
-    pub(super) fn validate_and_canonicalize(
-        &self,
-        catalog: &Catalog,
-        id: CatalogId,
-    ) -> Result<CatalogId> {
-        match self {
-            MaybeFallbackGenerator::NotFallback(g) => {
-                g.validate(&id)?;
-                Ok(g.canonicalize(id))
-            }
-            MaybeFallbackGenerator::Fallback(g) => (g.validate_and_canonicalize_id)(catalog, id),
-        }
-    }
-    fn should_include_task(&self) -> bool {
-        match self {
-            MaybeFallbackGenerator::NotFallback(_) => true,
-            MaybeFallbackGenerator::Fallback(g) => g.include_task,
-        }
-    }
-    pub(super) fn generate(&self, build_ctx: &BuildCtx) -> CatalogResult<T> {
-        if self.should_include_task() {
-            build_ctx.push_task(format!(
-                "generating {} `{}`",
-                T::catalog_type_name(),
-                build_ctx.id()
-            ));
-        }
-
-        // Call `build_ctx.error()` before `pop_task()` so it captures the whole
-        // task stack.
-        let result = match self {
-            MaybeFallbackGenerator::NotFallback(g) => (g.generate)(build_ctx.clone()),
-            MaybeFallbackGenerator::Fallback(g) => (g.generate)(build_ctx.clone()),
-        }
-        .map_err(|e| build_ctx.error(e));
-
-        if self.should_include_task() {
-            build_ctx.pop_task();
-        }
-
-        result
-    }
-}
-
 /// Subcatalog for a specific object type (puzzles, color systems, twist
 /// systems, etc.).
-pub struct SubCatalog<T> {
+pub struct SubCatalog<T: CatalogObject> {
     /// Object generators, indexed by generator ID.
     ///
-    /// The generator ID may be versioned (e.g., `ft_cube@1`) or unversioned
-    /// (e.g., `ft_cube`).
+    /// The generator ID may be versioned (e.g., `cube_ft@1`) or unversioned
+    /// (e.g., `cube_ft`).
     ///
     /// This includes non-generated objects, which are equivalent to generators
     /// that take no parameters.
@@ -78,17 +17,11 @@ pub struct SubCatalog<T> {
     /// Hooks are sorted by priority.
     pub hooks: Vec<Arc<CatalogHook<T>>>,
     /// Cache of objects created from generators, indexed by ID (e.g.,
-    /// `ft_cube(3)`).
+    /// `cube_ft(3)`).
     pub(super) cache: Mutex<HashMap<String, CacheEntry<T>>>,
-
-    /// Fallback generator function.
-    ///
-    /// If present, this is invoked when there is no generator present for the
-    /// requested object ID instead of returning an error.
-    pub(super) fallback_generator: Option<Arc<FallbackGenerator<T>>>,
 }
 
-impl<T> fmt::Debug for SubCatalog<T> {
+impl<T: CatalogObject> fmt::Debug for SubCatalog<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SubCatalog")
             .field("generators", &self.generators.keys().collect_vec())
@@ -102,7 +35,6 @@ impl<T: CatalogObject> Default for SubCatalog<T> {
             generators: HashMap::default(),
             hooks: vec![],
             cache: Mutex::default(),
-            fallback_generator: None,
         }
     }
 }

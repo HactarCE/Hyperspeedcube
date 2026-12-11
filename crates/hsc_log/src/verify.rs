@@ -94,7 +94,7 @@ pub fn verify(
                 .build_blocking::<Puzzle>(&id)
                 .map_err(|e| e.to_string())
         }) {
-        Ok(p) => p,
+        Ok(migrated_obj) => migrated_obj.object,
         Err(e) => {
             log::error!("Error building puzzle {}: {e}", solve.puzzle.id);
             return Err(SolveVerificationError::PuzzleBuildError(e));

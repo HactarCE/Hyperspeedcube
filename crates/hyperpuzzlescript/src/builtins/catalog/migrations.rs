@@ -3,15 +3,15 @@ use std::sync::Arc;
 use ecow::string::ToEcoString;
 use eyre::eyre;
 use hypuz_core::{
-    CatalogBuilder, CatalogId, GeneratorParam, GeneratorParamType, PuzzleMigration,
-    TwistMigrationFn, TypedCatalogIdValue, VersionedCatalogWord,
+    BuildCtx, CatalogBuilder, GeneratorParam, GeneratorParamType, TwistMigration,
+    TypedCatalogIdValue, VersionedCatalogWord,
 };
 use itertools::Itertools;
 
-use crate::engine::HpsEngineError;
+use crate::engine::HpsRedirect;
 use crate::{
-    BUILTIN_SPAN, Builtins, ErrorExt, EvalCtx, EvalRequestTx, FnValue, Map, Result, Scope, Spanned,
-    Type, ValueData,
+    BUILTIN_SPAN, Builtins, ErrorExt, EvalRequestTx, FnValue, Map, Result, Scope, Spanned, Type,
+    ValueData,
 };
 
 /// Adds the built-in functions.
@@ -86,6 +86,7 @@ pub fn define_in(
         /// }
         /// ```
         #[kwargs(
+            (engine, engine_span): String,
             // TODO: add subset params
             migrate_move_fn: Option<Spanned<Arc<FnValue>>>,
         )]
@@ -95,31 +96,75 @@ pub fn define_in(
             param_types: Vec<Spanned<Type>>,
             migrate_id_fn: Spanned<Arc<FnValue>>,
         ) -> () {
-            add_puzzle_migration(
-                &cat,
-                &tx,
-                ctx,
-                id,
-                param_types,
-                migrate_id_fn,
-                migrate_move_fn,
-            )
-            .map_err(|e| e.to_full_diagnostic(ctx.caller_span))?;
+            let engine = ctx.runtime.puzzle_engine_callback(&engine, engine_span)?;
+            let hps_redirect = hps_redirect_from_args(&tx, id, param_types, migrate_id_fn)?;
+
+            let tx = tx.clone();
+            let make_opt_twist_migration = move |build_ctx: &BuildCtx| -> Option<TwistMigration> {
+                let (twist_migration_fn, twist_migration_fn_span) = migrate_move_fn.clone()?;
+                let tx = tx.clone();
+
+                let mut scope = Scope::default();
+                scope.special.id = Some(build_ctx.id().to_eco_string());
+                let scope = Arc::new(scope);
+
+                let migrate_notation_str =
+                    move |twist_notation_string: String| -> eyre::Result<String> {
+                        let twist_migration_fn = Arc::clone(&twist_migration_fn);
+                        tx.eval_blocking(Arc::clone(&scope), move |ctx| {
+                            let mut call_hps_migration_fn = |input: ValueData| {
+                                twist_migration_fn.call(
+                                    twist_migration_fn_span,
+                                    ctx,
+                                    vec![input.at(BUILTIN_SPAN)],
+                                    Map::new(),
+                                )
+                            };
+
+                            let migrate_node = |node: hypuz_notation::Node| match node {
+                                hypuz_notation::Node::Rotation(rot) => Ok(Some(
+                                    call_hps_migration_fn(rot.into())?
+                                        .to::<hypuz_notation::Rotation>()?
+                                        .to_string(),
+                                )),
+                                hypuz_notation::Node::Move(mv) => Ok(Some(
+                                    call_hps_migration_fn(mv.into())?
+                                        .to::<hypuz_notation::Move>()?
+                                        .to_string(),
+                                )),
+                                _ => Ok(None),
+                            };
+
+                            TwistMigration::try_migrate_notation_by_leaf(
+                                &twist_notation_string,
+                                migrate_node,
+                            )
+                            .map_err(|e| {
+                                ctx.runtime.report_diagnostic(e);
+                                eyre!("error executing twist migration; see HPS logs")
+                            })
+                        })?
+                    };
+                Some(TwistMigration {
+                    migrate_notation_str: Arc::new(migrate_notation_str),
+                })
+            };
+
+            engine
+                .add_redirects(&cat, hps_redirect, Some(Arc::new(make_opt_twist_migration)))
+                .map_err(|e| e.to_full_diagnostic(ctx.caller_span))?;
         }
     ])?;
 
     Ok(())
 }
 
-fn add_puzzle_migration(
-    cat: &CatalogBuilder,
-    tx: &EvalRequestTx,
-    ctx: &mut EvalCtx<'_>,
+fn hps_redirect_from_args(
+    eval_tx: &EvalRequestTx,
     (id, id_span): Spanned<String>,
     param_types: Vec<Spanned<Type>>,
-    (migrate_id_fn, migrate_id_fn_span): Spanned<Arc<FnValue>>,
-    opt_migrate_move_fn: Option<Spanned<Arc<FnValue>>>,
-) -> Result<(), HpsEngineError> {
+    id_redirect_fn: Spanned<Arc<FnValue>>,
+) -> Result<HpsRedirect> {
     let id = id.parse::<VersionedCatalogWord>().at(id_span)?;
 
     let params: Vec<GeneratorParam> = param_types
@@ -147,93 +192,10 @@ fn add_puzzle_migration(
         })
         .try_collect()?;
 
-    let tx = tx.clone();
-    cat.add::<PuzzleMigration>(Arc::new(hypuz_core::Generator {
+    Ok(HpsRedirect {
         id,
-        params: params.clone(),
-        subset_params: vec![], // TODO: add subset params
-        validation: hypuz_core::GeneratorParamValidation { allow_empty: false },
-        generate: Box::new(move |build_ctx| {
-            let args =
-                crate::engine::generator_param_values_into_hps(&params, build_ctx.id().args())?;
-
-            let migrate_id_fn = Arc::clone(&migrate_id_fn);
-
-            let mut scope = Scope::default();
-            scope.special.id = Some(build_ctx.id().to_eco_string());
-            let scope = Arc::new(scope);
-            let migrated_id: CatalogId = tx.eval_blocking(Arc::clone(&scope), move |ctx| {
-                // IIFE to mimic try_block
-                (|| {
-                    let (new_id, new_id_span) = migrate_id_fn
-                        .call(migrate_id_fn_span, ctx, args, Map::new())?
-                        .to::<Spanned<String>>()?;
-                    new_id.parse().at(new_id_span)
-                })()
-                .map_err(|e| ctx.runtime.report_and_convert_to_eyre(e))
-            })??;
-
-            let tx = tx.clone();
-            let opt_twist_migration: Option<TwistMigrationFn> = opt_migrate_move_fn.clone().map(
-                move |(twist_migration_fn, twist_migration_fn_span)| -> TwistMigrationFn {
-                    Arc::new(
-                        move |twist_notation_string: String| -> eyre::Result<String> {
-                            let twist_migration_fn = Arc::clone(&twist_migration_fn);
-                            tx.eval_blocking(Arc::clone(&scope), move |ctx| {
-                                let mut call_hps_migration_fn = |input: ValueData| {
-                                    twist_migration_fn.call(
-                                        twist_migration_fn_span,
-                                        ctx,
-                                        vec![input.at(BUILTIN_SPAN)],
-                                        Map::new(),
-                                    )
-                                };
-
-                                let migrate_node = |node: hypuz_notation::Node| match node {
-                                    hypuz_notation::Node::Rotation(rot) => Ok(Some(
-                                        call_hps_migration_fn(rot.into())?
-                                            .to::<hypuz_notation::Rotation>()?
-                                            .to_string(),
-                                    )),
-                                    hypuz_notation::Node::Move(mv) => Ok(Some(
-                                        call_hps_migration_fn(mv.into())?
-                                            .to::<hypuz_notation::Move>()?
-                                            .to_string(),
-                                    )),
-                                    _ => Ok(None),
-                                };
-
-                                PuzzleMigration::try_migrate_notation_by_leaf(
-                                    &twist_notation_string,
-                                    migrate_node,
-                                )
-                                .map_err(|e| {
-                                    ctx.runtime.report_diagnostic(e);
-                                    eyre!("error executing twist migration; see HPS logs")
-                                })
-                            })?
-                        },
-                    )
-                },
-            );
-
-            let mut twist_migrations = Vec::from_iter(opt_twist_migration);
-
-            // Compose this migration with subsequent ones. The recursion ends
-            // at the `PuzzleMigration` fallback generator, which requests the
-            // final `Puzzle`.
-            let remaining_migration = build_ctx.build_blocking::<PuzzleMigration>(&migrated_id)?;
-            let puzzle = remaining_migration.puzzle.clone();
-            twist_migrations.extend(remaining_migration.twist_migrations.iter().cloned());
-
-            Ok(Arc::new(PuzzleMigration {
-                original_id: build_ctx.id().clone(),
-                puzzle,
-                twist_migrations,
-            }))
-        }),
-    }))
-    .at(ctx.caller_span)?;
-
-    Ok(())
+        params,
+        id_redirect_fn,
+        eval_tx: eval_tx.clone(),
+    })
 }

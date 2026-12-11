@@ -6,10 +6,10 @@ fn replace_all_named_points(s: Str, f: Fn) -> Str { s.split("_").map(fn(named_po
 fn replace_all_named_points(x: Null | Bool | Num, _f: Fn) { x }
 
 // Cubes
-add_puzzle_migration("ft_cube@1",               [Int], fn(n) { "cube_ft@1(${n})" })
+add_puzzle_migration("ft_cube@1", [Int], fn(n) { "cube_ft@1(${n})" }, engine = "euclid")
 
 // Hypercubes
-add_puzzle_migration("ft_hypercube@1",          [Int], fn(n) { "hypercube_ft@1(${n})" })
+add_puzzle_migration("ft_hypercube@1", [Int], fn(n) { "hypercube_ft@1(${n})" }, engine = "euclid")
 
 /// Returns a list of the characters present in `s1` but not `s2`
 fn charset_subtract(s1: Str, s2: Str) -> List[Str] { s1.chars().filter(fn(c) { not s2.contains(c) }) }
@@ -61,30 +61,35 @@ add_puzzle_migration(
     "ft_4_simplex_a@1",
     [Int],
     fn(n) { "4simplex_a@1(${n})" },
+    engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
 add_puzzle_migration(
     "ft_4_simplex_b@1",
     [Int],
     fn(n) { "4simplex_b@1(${n})" },
+    engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
 add_puzzle_migration(
     "ft_4_simplex_c@1",
     [],
     fn() { "4simplex_c@1" },
+    engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
 add_puzzle_migration(
     "ft_4_simplex_d@1",
     [Int],
     fn(n) { "4simplex_d@1(${n})" },
+    engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
 add_puzzle_migration(
     "ft_4_simplex_pyraminx@1",
     [Int],
     fn(n) { "4simplex_pyraminx@1(${n})" },
+    engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
 
@@ -111,6 +116,7 @@ add_puzzle_migration(
             ngon_ft_shallow@1(${nb}, ${lb})\
         ])"
     },
+    engine = "euclid",
     migrate_move_fn = migrate_duoprism_move,
 )
 add_puzzle_migration(
@@ -122,6 +128,7 @@ add_puzzle_migration(
             ngon_ft_layered@1(3, ${lb})
         ])"
     },
+    engine = "euclid",
     migrate_move_fn = migrate_duoprism_move,
 )
 add_puzzle_migration(
@@ -130,6 +137,7 @@ add_puzzle_migration(
     fn(la, lb) {
         "product@1([ngon_ft_layered@1(3, ${la}), ngon_ft_layered@1(3, ${lb})])"
     },
+    engine = "euclid",
     migrate_move_fn = migrate_duoprism_move,
 )
 
@@ -153,6 +161,7 @@ add_puzzle_migration(
     fn(n, w, h) {
         "product@1([ngon_ft_shallow@1(${n}, ${w}), line@1(${h})])"
     },
+    engine = "euclid",
     migrate_move_fn = migrate_prism_move,
 )
 add_puzzle_migration(
@@ -161,5 +170,6 @@ add_puzzle_migration(
     fn(w, h) {
         "product@1([ngon_ft_layered@1(3, ${w}), line@1(${h})])"
     },
+    engine = "euclid",
     migrate_move_fn = migrate_prism_move,
 )

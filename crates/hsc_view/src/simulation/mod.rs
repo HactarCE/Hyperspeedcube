@@ -1062,16 +1062,16 @@ impl PuzzleSimulation {
     }
     /// Loads a log file from a string.
     pub fn deserialize(
-        puzzle_migration: &PuzzleMigration,
+        migrated_puzzle: &MigratedCatalogObject<Puzzle>,
         solve: &hsc_log::Solve,
     ) -> Result<Self, PuzzleSimLoadError> {
-        Self::deserialize_cancelable(puzzle_migration, solve, &CancelFlag::new())
+        Self::deserialize_cancelable(migrated_puzzle, solve, &CancelFlag::new())
     }
     /// Loads a log file from a string.
     ///
     /// Stops loading if the cancel flag is set.
     pub fn deserialize_cancelable(
-        puzzle_migration: &PuzzleMigration,
+        migrated_puzzle: &MigratedCatalogObject<Puzzle>,
         solve: &hsc_log::Solve,
         cancel_flag: &CancelFlag,
     ) -> Result<Self, PuzzleSimLoadError> {
@@ -1090,7 +1090,7 @@ impl PuzzleSimulation {
 
         log::trace!("Loading file ...");
 
-        let puzzle = &puzzle_migration.puzzle;
+        let puzzle = &migrated_puzzle.object;
         let mut ret = Self::new(&puzzle);
 
         let is_replay = replay.unwrap_or(false);
@@ -1134,8 +1134,8 @@ impl PuzzleSimulation {
                 LogEvent::Twists(twists_string) => {
                     // Migrate twists from old puzzle versions.
                     let mut twists_string = twists_string.clone();
-                    for migrate_fn in &puzzle_migration.twist_migrations {
-                        twists_string = migrate_fn(twists_string)?;
+                    for migration in &migrated_puzzle.migrations {
+                        twists_string = (migration.migrate_notation_str)(twists_string)?;
                     }
 
                     match hypuz_notation::parse_notation(
@@ -1377,8 +1377,9 @@ solve {
     #[test]
     fn test_puzzle_twist_with_no_effect() {
         let puzzle = hyperpuzzle::TEST_CATALOG
-            .build_blocking(&"ft_cube(2)".parse().unwrap())
-            .unwrap();
+            .build_blocking(&"cube_ft(2)".parse().unwrap())
+            .unwrap()
+            .object;
         let mut sim = PuzzleSimulation::new(&puzzle);
         sim.do_event(ReplayEvent::Twists(parse_twists("U")));
         sim.do_event(ReplayEvent::Twists(parse_twists("3R")));

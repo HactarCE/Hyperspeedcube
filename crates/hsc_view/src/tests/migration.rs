@@ -18,7 +18,7 @@ fn test_zeta12_twist_migration(
     let (log_file, _warnings) = hsc_log::deserialize(original_log_file)?;
     let solve = &log_file.solves[0];
     let puzzle_id = solve.puzzle.id.parse()?;
-    let sim = PuzzleSimulation::deserialize(&*catalog.build_blocking(&puzzle_id)?, &solve)?;
+    let sim = PuzzleSimulation::deserialize(&catalog.build_blocking(&puzzle_id)?, &solve)?;
 
     if require_exact {
         assert_eq!(

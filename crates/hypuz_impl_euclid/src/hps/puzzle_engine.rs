@@ -5,13 +5,13 @@ use eyre::{OptionExt, eyre};
 use hypergroup::GenSeq;
 use hypermath::collections::RangeMap;
 use hyperpuzzlescript::builtins::catalog::tags::tags_from_map;
-use hyperpuzzlescript::engine::HpsEngineError;
+use hyperpuzzlescript::engine::{HpsEngineError, HpsGenerator, HpsRedirect};
 use hyperpuzzlescript::util::{ListOrVal, pop_map_key_in_special_var};
 use hyperpuzzlescript::{
     BUILTIN_SPAN, ErrorExt, EvalCtx, FnValue, HpsEngine, Map, Result, Scope, Spanned, SpecialVar,
     Value, ValueData, pop_kwarg, unpack_kwargs,
 };
-use hypuz_core::{CatalogId, Puzzle, PuzzleListEntry, TagSet, TagValue};
+use hypuz_core::{BuildCtx, CatalogId, Puzzle, PuzzleListEntry, TagSet, TagValue, TwistMigration};
 use hypuz_notation::Layer;
 use itertools::Itertools;
 use parking_lot::Mutex;
@@ -27,7 +27,7 @@ impl HpsEngine for EuclidPuzzleEngine {
         &self,
         catalog: &hypuz_core::prelude::CatalogBuilder,
         ctx: &mut EvalCtx<'_>,
-        mut hps_gen: hyperpuzzlescript::engine::HpsGenerator,
+        mut hps_gen: HpsGenerator,
     ) -> Result<(), HpsEngineError> {
         let caller_span = ctx.caller_span;
 
@@ -87,7 +87,7 @@ impl HpsEngine for EuclidPuzzleEngine {
 
         catalog.add::<PuzzleProduct>(hps_gen.make_generator(move |build_ctx, tx, kwargs| {
             let id = build_ctx.id();
-            let meta = build_ctx.build_blocking::<PuzzleListEntry>(id)?;
+            let meta = build_ctx.build_blocking::<PuzzleListEntry>(id)?.object;
 
             // TODO: error message on extra param says "unused function arg" but should say
             // "unused map key"
@@ -107,7 +107,11 @@ impl HpsEngine for EuclidPuzzleEngine {
             let name = meta.name.clone();
 
             let twists = if let Some(twists) = twists {
-                Some(build_ctx.build_str_blocking::<TwistSystemProduct>(&twists)?)
+                Some(
+                    build_ctx
+                        .build_str_blocking::<TwistSystemProduct>(&twists)?
+                        .object,
+                )
             } else {
                 None
             };
@@ -285,11 +289,26 @@ impl HpsEngine for EuclidPuzzleEngine {
         }))?;
 
         catalog.add::<Puzzle>(hps_gen.make_generator(|build_ctx, _tx, _kwargs| {
-            Ok(crate::build_product_puzzle_impl(build_ctx)?)
+            Ok(crate::build_product_puzzle_impl(build_ctx)?.object)
         }))?;
 
         catalog.add_generator_to_puzzle_list(id);
 
+        Ok(())
+    }
+
+    fn add_redirects(
+        &self,
+        catalog: &hypuz_core::prelude::CatalogBuilder,
+        hps_redirect: HpsRedirect,
+        make_opt_twist_migration: Option<
+            Arc<dyn Send + Sync + Fn(&BuildCtx) -> Option<TwistMigration>>,
+        >,
+    ) -> Result<(), HpsEngineError> {
+        catalog.add::<PuzzleListEntry>(hps_redirect.make_generator(None))?;
+        catalog
+            .add::<PuzzleProduct>(hps_redirect.make_generator(make_opt_twist_migration.clone()))?;
+        catalog.add::<Puzzle>(hps_redirect.make_generator(make_opt_twist_migration))?;
         Ok(())
     }
 }

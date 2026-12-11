@@ -3,6 +3,9 @@ use super::*;
 /// Object with an ID (such as a puzzle or color system) that can be stored in
 /// the catalog.
 pub trait CatalogObject: 'static + Sized + Send + Sync + fmt::Debug {
+    /// Data attached to redirects/migrations.
+    type MigrationData: 'static + Sized + Send + Sync + fmt::Debug + Clone;
+
     /// Name of the type of object.
     fn catalog_type_name() -> &'static str;
 
@@ -11,6 +14,8 @@ pub trait CatalogObject: 'static + Sized + Send + Sync + fmt::Debug {
 }
 
 impl CatalogObject for Puzzle {
+    type MigrationData = crate::TwistMigration;
+
     fn catalog_type_name() -> &'static str {
         "puzzle"
     }
@@ -21,6 +26,8 @@ impl CatalogObject for Puzzle {
 }
 
 impl CatalogObject for ColorSystem {
+    type MigrationData = ();
+
     fn catalog_type_name() -> &'static str {
         "color system"
     }
@@ -31,6 +38,8 @@ impl CatalogObject for ColorSystem {
 }
 
 impl CatalogObject for TwistSystem {
+    type MigrationData = ();
+
     fn catalog_type_name() -> &'static str {
         "twist system"
     }
@@ -41,21 +50,13 @@ impl CatalogObject for TwistSystem {
 }
 
 impl CatalogObject for PuzzleListEntry {
+    type MigrationData = ();
+
     fn catalog_type_name() -> &'static str {
         "puzzle list entry"
     }
 
     fn id(&self) -> &CatalogId {
         &self.id
-    }
-}
-
-impl CatalogObject for PuzzleMigration {
-    fn catalog_type_name() -> &'static str {
-        "migrated puzzle"
-    }
-
-    fn id(&self) -> &CatalogId {
-        &self.original_id
     }
 }

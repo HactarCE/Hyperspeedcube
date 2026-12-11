@@ -2,57 +2,21 @@ use std::fmt;
 use std::sync::Arc;
 
 use eyre::Result;
-use hsc_cli_types::catalog_id::CatalogId;
 use hypuz_notation::Node;
 
-use crate::{CatalogObject, Puzzle};
-
-/// Migration from an old puzzle ID to a new puzzle ID, including optional
-/// migrations for twist notation.
-///
-/// The puzzles are expected to be isomorphic.
-///
-/// If `src_id` and `dst_id` are the same, then the puzzle does not need
-/// migration.
-pub struct PuzzleMigration {
-    /// Original puzzle ID.
-    pub original_id: CatalogId,
-    /// Puzzle after all migrations.
-    pub puzzle: Arc<Puzzle>,
-    /// Migrations to apply to twists, if any.
-    pub twist_migrations: Vec<TwistMigrationFn>,
+#[derive(Clone)]
+pub struct TwistMigration {
+    /// Migration function for a whole notation string.
+    pub migrate_notation_str: Arc<dyn Send + Sync + Fn(String) -> Result<String>>,
 }
 
-/// Function that takes a notation string and updates it to use a newer version
-/// of the notation.
-pub type TwistMigrationFn = Arc<dyn Send + Sync + Fn(String) -> Result<String>>;
-
-impl fmt::Debug for PuzzleMigration {
+impl fmt::Debug for TwistMigration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TwistMigrator")
-            .field("original_id", &self.original_id)
-            .field("puzzle", &self.puzzle)
-            .finish_non_exhaustive()
+        f.debug_struct("TwistMigration").finish_non_exhaustive()
     }
 }
 
-impl From<Arc<Puzzle>> for PuzzleMigration {
-    fn from(puzzle: Arc<Puzzle>) -> Self {
-        PuzzleMigration::new_trivial(puzzle)
-    }
-}
-
-impl PuzzleMigration {
-    /// Constructs a trivial migration, where the old puzzle ID and new puzzle
-    /// ID are the same and there are no twist migrations.
-    pub fn new_trivial(puzzle: Arc<Puzzle>) -> Self {
-        Self {
-            original_id: puzzle.id().clone(),
-            puzzle,
-            twist_migrations: vec![],
-        }
-    }
-
+impl TwistMigration {
     /// Migrates each move and rotation in a notation string using the provided
     /// function and returns the new string.
     ///

@@ -9,7 +9,6 @@ pub mod catalog;
 mod components;
 mod lint;
 mod logging;
-mod migration;
 mod names;
 mod notify;
 mod puzzle;
@@ -17,6 +16,7 @@ mod rgb;
 pub mod tags;
 mod timestamp;
 mod traits;
+mod twist_migration;
 mod version;
 
 /// Re-export of `chrono`.
@@ -49,7 +49,6 @@ pub mod prelude {
     pub use crate::catalog::*;
     pub use crate::components::{Component, ComponentList};
     pub use crate::lint::PuzzleLintOutput;
-    pub use crate::migration::{PuzzleMigration, TwistMigrationFn};
     pub use crate::names::{
         AutoNames, BadName, NameSpec, NameSpecBiMap, NameSpecBiMapBuilder, NameSpecMap,
         StringBiMap, StringBiMapBuilder,
@@ -61,6 +60,7 @@ pub mod prelude {
     pub use crate::tags::{TagData, TagDisplay, TagMenuNode, TagSet, TagType, TagValue};
     pub use crate::ti::*;
     pub use crate::traits::*;
+    pub use crate::twist_migration::TwistMigration;
     pub use crate::version::Version;
 }
 

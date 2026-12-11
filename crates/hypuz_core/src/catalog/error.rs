@@ -88,7 +88,3 @@ impl From<eyre::Report> for CatalogErrorCause {
         }
     }
 }
-
-/// Result stored in a [`Catalog`] and thus outputted by
-/// [`Catalog::build_blocking()`] and [`Request::get_blocking()`].
-pub type CatalogResult<T> = std::result::Result<Arc<T>, Arc<CatalogError>>;

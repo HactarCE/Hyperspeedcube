@@ -72,7 +72,8 @@ pub fn test_approx_precision() {
         println!("Building {id} ...");
         let puz = catalog
             .build_blocking::<Puzzle>(&id.parse().unwrap())
-            .unwrap();
+            .unwrap()
+            .object;
         println!("Checking {id} ...");
         assert_eq!(puz.colors.len(), expected_color_count);
         let piece_count = puz
@@ -112,7 +113,8 @@ fn is_ngon_ft_shallow_ok(catalog: &Catalog, n: usize) -> bool {
     println!("Building {id} ...");
     let result = catalog.build_blocking::<Puzzle>(&id.parse().unwrap());
     match result {
-        Ok(puz) => {
+        Ok(migrated_obj) => {
+            let puz = migrated_obj.object;
             let piece_count = puz
                 .pieces
                 .iter_values()

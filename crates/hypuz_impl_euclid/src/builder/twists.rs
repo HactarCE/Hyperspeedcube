@@ -198,6 +198,8 @@ pub struct TwistSystemProduct {
 }
 
 impl CatalogObject for TwistSystemProduct {
+    type MigrationData = <TwistSystem as CatalogObject>::MigrationData;
+
     fn catalog_type_name() -> &'static str {
         "symmetric twist system product"
     }

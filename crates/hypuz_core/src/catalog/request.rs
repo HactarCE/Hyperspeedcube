@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 
 /// Status for a [`CatalogRequest`].
-pub enum CatalogRequestStatus<T> {
+pub enum CatalogRequestStatus<T: CatalogObject> {
     /// The request has been completed.
     Done(CatalogResult<T>),
     /// The request is in progress.
@@ -27,7 +27,7 @@ pub enum CatalogRequestStatus<T> {
     InProgress(Vec<String>),
 }
 
-impl<T> CatalogRequestStatus<T> {
+impl<T: CatalogObject> CatalogRequestStatus<T> {
     /// Returns the contents of the `Done` variant, if it done.
     pub fn as_done(&self) -> Option<&CatalogResult<T>> {
         match self {
@@ -167,7 +167,7 @@ impl<T: CatalogObject> Request<T> {
 ///
 /// This is contained within [`Request`].
 #[derive(Debug)]
-pub(super) enum RequestInner<T> {
+pub(super) enum RequestInner<T: CatalogObject> {
     /// The result of the request is already known at the time the request is
     /// made.
     Precomputed(CatalogResult<T>),
@@ -175,7 +175,7 @@ pub(super) enum RequestInner<T> {
     Requested(GenericRequest),
 }
 
-impl<T> Clone for RequestInner<T> {
+impl<T: CatalogObject> Clone for RequestInner<T> {
     fn clone(&self) -> Self {
         match self {
             Self::Precomputed(result) => Self::Precomputed(result.clone()),

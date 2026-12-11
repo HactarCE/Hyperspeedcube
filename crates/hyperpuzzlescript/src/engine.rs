@@ -26,14 +26,14 @@ use std::sync::Arc;
 use ecow::string::ToEcoString;
 use hypuz_core::{
     BuildCtx, CatalogBuilder, CatalogIdValue, CatalogObject, Generator, GeneratorParam,
-    GeneratorParamError, GeneratorParamValidation, GeneratorSubsetParam, TypedCatalogIdValue,
-    VersionedCatalogWord,
+    GeneratorParamError, GeneratorParamValidation, GeneratorSubsetParam, TwistMigration,
+    TypedCatalogIdValue, VersionedCatalogWord,
 };
 use itertools::Itertools;
 
 use crate::{
-    EvalCtx, EvalRequestTx, FnValue, FullDiagnostic, HpsThreadPanic, Map, Num, Scope, Span, Type,
-    Value, ValueData,
+    ErrorExt, EvalCtx, EvalRequestTx, FnValue, FullDiagnostic, HpsThreadPanic, Map, Num, Scope,
+    Span, Spanned, Type, Value, ValueData,
 };
 
 /// Error produced by an HPS engine.
@@ -92,8 +92,7 @@ impl HpsEngineError {
 ///
 /// See the [module documentation](`self`) for more info.
 pub trait HpsEngine: Send + Sync {
-    /// Adds catalog entries for an object using [`CatalogBuilder::add`] the
-    /// provided [`CatalogBuilder`].
+    /// Adds catalog entries for an object using [`CatalogBuilder::add`].
     ///
     /// The provided [`EvalRequestTx`] may be used to evaluate HPS functions,
     /// however only in callbacks. **Evaluating HPS functions via
@@ -116,6 +115,84 @@ pub trait HpsEngine: Send + Sync {
         ctx: &mut EvalCtx<'_>,
         hps_gen: HpsGenerator,
     ) -> Result<(), HpsEngineError>;
+
+    /// Adds redirect catalog entries using [`CatalogBuilder::add`].
+    ///
+    /// The default implementation returns an error.
+    fn add_redirects(
+        &self,
+        _catalog: &CatalogBuilder,
+        _hps_redirect: HpsRedirect,
+        _make_opt_twist_migration: Option<
+            Arc<dyn Send + Sync + Fn(&BuildCtx) -> Option<TwistMigration>>,
+        >,
+    ) -> Result<(), HpsEngineError> {
+        Err(HpsEngineError::Eyre(eyre::eyre!(
+            "redirects for {} are not supported",
+            std::any::type_name::<Self>()
+        )))
+    }
+}
+
+/// HPS redirect data.
+pub struct HpsRedirect {
+    /// Generator ID.
+    pub id: VersionedCatalogWord,
+    /// Generator parameters.
+    pub params: Vec<GeneratorParam>,
+    /// Function to compute the ID to redirect to.
+    pub id_redirect_fn: Spanned<Arc<FnValue>>,
+    /// HPS handle.
+    pub eval_tx: EvalRequestTx,
+}
+
+impl HpsRedirect {
+    /// Constructs a [`Generator`] that does not allow missing parameter values.
+    pub fn make_generator<T: CatalogObject>(
+        &self,
+        make_opt_migration: Option<
+            Arc<dyn Send + Sync + Fn(&BuildCtx) -> Option<T::MigrationData>>,
+        >,
+    ) -> Arc<Generator<T>> {
+        let params = self.params.clone();
+        let (id_redirect_fn, id_redirect_fn_span) = self.id_redirect_fn.clone();
+        let tx = self.eval_tx.clone();
+        Arc::new(Generator {
+            id: self.id.clone(),
+            params: params.clone(),
+            subset_params: vec![], // TODO: add subset params
+            validation: GeneratorParamValidation { allow_empty: false },
+            generate: Box::new(move |build_ctx| {
+                let mut scope = Scope::default();
+                scope.special.id = Some(build_ctx.id().to_eco_string());
+
+                let args =
+                    crate::engine::generator_param_values_into_hps(&params, build_ctx.id().args())?;
+                let id_redirect_fn = Arc::clone(&id_redirect_fn);
+                let destination_id = tx.eval_blocking(Arc::new(scope), move |ctx| {
+                    // IIFE to mimic try_block
+                    (|| {
+                        let (new_id, new_id_span) = id_redirect_fn
+                            .call(id_redirect_fn_span, ctx, args, Map::new())?
+                            .to::<Spanned<String>>()?;
+                        new_id.parse().at(new_id_span)
+                    })()
+                    .map_err(|e| ctx.runtime.report_and_convert_to_eyre(e))
+                })??;
+
+                let mut redirected = build_ctx.build_blocking::<T>(&destination_id)?;
+
+                // Compose the new migration with subsequent ones.
+                if let Some(f) = &make_opt_migration
+                    && let Some(new_migration) = f(&build_ctx)
+                {
+                    redirected.migrations.insert(0, new_migration);
+                }
+
+                Ok(redirected)
+            }),
+        })
+    }
 }
 
 /// HPS generator data.
@@ -213,13 +290,13 @@ impl HpsGenerator {
                         if val.is::<str>() {
                             Ok(build_ctx.build_str_blocking(val.as_ref()?)?)
                         } else if val.is::<Map>() {
-                            Ok(generate(build_ctx, &tx, val.unwrap_or_clone_arc()?)?)
+                            Ok(generate(build_ctx, &tx, val.unwrap_or_clone_arc()?)?.into())
                         } else {
                             Err(val.type_error(Type::Str | Type::Map))?
                         }
                     })
                 } else {
-                    generate(build_ctx, &tx, (*self_kwargs).clone())
+                    generate(build_ctx, &tx, (*self_kwargs).clone()).map(|obj| obj.into())
                 }
                 .map_err(|e| e.to_eyre(&tx))
             }),

@@ -8,7 +8,7 @@ fn sleep_ms(ms: u64) {
 }
 
 #[track_caller]
-fn assert_err_contains<T: std::fmt::Debug>(result: &CatalogResult<T>, expected_substr: &str) {
+fn assert_err_contains<T: CatalogObject>(result: &CatalogResult<T>, expected_substr: &str) {
     let error_string = result.as_ref().unwrap_err().to_string();
     assert!(
         error_string.contains(expected_substr),
@@ -38,6 +38,8 @@ impl TestObj {
 }
 
 impl CatalogObject for TestObj {
+    type MigrationData = ();
+
     fn catalog_type_name() -> &'static str {
         "testobj"
     }
@@ -54,6 +56,8 @@ struct OtherObj {
 }
 
 impl CatalogObject for OtherObj {
+    type MigrationData = ();
+
     fn catalog_type_name() -> &'static str {
         "otherobj"
     }
@@ -74,7 +78,7 @@ fn test_catalog_request() -> Result<()> {
         "a@1".parse()?,
         move |ctx| {
             counter_ref.fetch_add(1, Relaxed);
-            Ok(Arc::new(TestObj::from_ctx(ctx, 42)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 42)).into())
         },
     )))?;
 
@@ -95,9 +99,15 @@ fn test_catalog_request() -> Result<()> {
     // Test caching
     let expected = Arc::new(TestObj::new("a@1", 42)?);
     assert_eq!(0, counter.load(Relaxed));
-    assert_eq!(expected, catalog.build_blocking(&"a".parse()?).unwrap());
+    assert_eq!(
+        expected,
+        catalog.build_blocking(&"a".parse()?).unwrap().object,
+    );
     assert_eq!(1, counter.load(Relaxed));
-    assert_eq!(expected, catalog.build_blocking(&"a".parse()?).unwrap());
+    assert_eq!(
+        expected,
+        catalog.build_blocking(&"a".parse()?).unwrap().object,
+    );
     assert_eq!(1, counter.load(Relaxed));
 
     Ok(())
@@ -117,7 +127,7 @@ fn test_catalog_panic() -> Result<()> {
         },
     )))?;
     catalog_builder.add(Arc::new(Generator::new_constant("b@1".parse()?, |ctx| {
-        Ok(Arc::new(TestObj::from_ctx(ctx, 0)))
+        Ok(Arc::new(TestObj::from_ctx(ctx, 0)).into())
     })))?;
     catalog_builder.add_hook(Arc::new(CatalogHook::<TestObj> {
         id_pattern: "b@1".parse()?,
@@ -169,7 +179,7 @@ fn test_catalog_cancel_request() -> Result<()> {
                 sleep_ms(10);
             }
             completions_ref.fetch_add(1, Relaxed);
-            Ok(Arc::new(TestObj::from_ctx(ctx, 10)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 10)).into())
         },
     )))?;
     let catalog = catalog_builder.build()?;
@@ -205,7 +215,7 @@ fn test_catalog_cancel_request() -> Result<()> {
     allow_completion.store(true, Relaxed);
     sleep_ms(50);
 
-    assert_eq!(expected, request4.get_blocking().unwrap());
+    assert_eq!(expected, request4.get_blocking().unwrap().object);
     assert_eq!(2, cancels.load(Relaxed));
     assert_eq!(1, completions.load(Relaxed));
 
@@ -242,7 +252,7 @@ fn test_catalog_cancel_subrequest() -> Result<()> {
                 sleep_ms(10);
             }
             completions_ref.fetch_add(1, Relaxed);
-            Ok(Arc::new(TestObj::from_ctx(ctx, 1234)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 1234)).into())
         },
     )))?;
     let catalog = catalog_builder.build()?;
@@ -262,9 +272,12 @@ fn test_catalog_cancel_subrequest() -> Result<()> {
     drop(request_a2); // cancels `a` but *not* `b`
     sleep_ms(50);
     allow_completion.store(true, Relaxed);
-    assert_eq!(expected, request_b1.get_blocking().unwrap());
+    assert_eq!(expected, request_b1.get_blocking().unwrap().object);
 
-    assert_eq!(expected, catalog.build_blocking(&"a".parse()?).unwrap());
+    assert_eq!(
+        expected,
+        catalog.build_blocking(&"a".parse()?).unwrap().object,
+    );
 
     assert_eq!(1, cancels.load(Relaxed));
     assert_eq!(1, completions.load(Relaxed));
@@ -289,7 +302,7 @@ fn test_catalog_cycle() -> Result<()> {
     )))?;
     catalog_builder.add(Arc::new(Generator::new_constant(
         "ok@1".parse()?,
-        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0))),
+        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0)).into()),
     )))?;
     let catalog = catalog_builder.build()?;
 
@@ -309,7 +322,7 @@ fn test_catalog_cycle() -> Result<()> {
     );
     assert_eq!(
         Arc::new(TestObj::new("ok@1", 0)?),
-        catalog.build_blocking::<TestObj>(&"ok".parse()?)?,
+        catalog.build_blocking::<TestObj>(&"ok".parse()?)?.object,
     );
 
     Ok(())
@@ -322,9 +335,9 @@ fn test_catalog_same_id_different_type() -> Result<()> {
         "a@1".parse()?,
         move |ctx| {
             // The same ID with a different type is a new object, not a cycle.
-            let other = ctx.build_blocking::<OtherObj>(&"a".parse()?)?;
+            let other = ctx.build_blocking::<OtherObj>(&"a".parse()?)?.object;
             assert_eq!("a@1", other.id.to_string());
-            Ok(Arc::new(TestObj::from_ctx(ctx, 1)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 1)).into())
         },
     )))?;
     catalog_builder.add(Arc::new(Generator::new_constant(
@@ -332,14 +345,18 @@ fn test_catalog_same_id_different_type() -> Result<()> {
         move |ctx| {
             Ok(Arc::new(OtherObj {
                 id: ctx.id().clone(),
-            }))
+            })
+            .into())
         },
     )))?;
     let catalog = catalog_builder.build()?;
 
     let expected = Arc::new(TestObj::new("a@1", 1)?);
-    assert_eq!(expected, catalog.build_blocking::<TestObj>(&"a".parse()?)?);
-    let other = catalog.try_get::<OtherObj>(&"a".parse()?).unwrap().unwrap();
+    assert_eq!(
+        expected,
+        catalog.build_blocking::<TestObj>(&"a".parse()?)?.object
+    );
+    let other = catalog.try_get::<OtherObj>(&"a".parse()?).unwrap()?.object;
     assert_eq!("a@1", other.id.to_string());
 
     Ok(())
@@ -358,7 +375,7 @@ fn test_catalog_build_depth() -> Result<()> {
                 if let Some(next) = &next {
                     ctx.build_str_blocking::<TestObj>(next)?;
                 }
-                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)).into())
             },
         )))?;
     }
@@ -387,13 +404,13 @@ fn test_catalog_build_depth_cached() -> Result<()> {
             format!("g{i}@1").parse()?,
             move |ctx| {
                 ctx.build_str_blocking::<TestObj>(&next)?;
-                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)).into())
             },
         )))?;
     }
     catalog_builder.add(Arc::new(Generator::new_constant(
         "cached@1".parse()?,
-        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0))),
+        move |ctx| Ok(Arc::new(TestObj::from_ctx(ctx, 0)).into()),
     )))?;
     let catalog = catalog_builder.build()?;
 
@@ -402,14 +419,16 @@ fn test_catalog_build_depth_cached() -> Result<()> {
     let expected = Arc::new(TestObj::new("cached@1", 0)?);
     assert_eq!(
         expected,
-        catalog.build_blocking::<TestObj>(&"cached@1".parse()?)?,
+        catalog
+            .build_blocking::<TestObj>(&"cached@1".parse()?)?
+            .object,
     );
     assert_eq!(
         Some(0),
         catalog
             .build_blocking::<TestObj>(&"g0@1".parse()?)
             .ok()
-            .map(|obj| obj.data),
+            .map(|obj| obj.object.data),
     );
 
     Ok(())
@@ -433,7 +452,7 @@ fn test_catalog_build_depth_waiting() -> Result<()> {
             format!("g{i}@1").parse()?,
             move |ctx| {
                 ctx.build_str_blocking::<TestObj>(&next)?;
-                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)).into())
             },
         )))?;
     }
@@ -443,7 +462,7 @@ fn test_catalog_build_depth_waiting() -> Result<()> {
             while !allow_completion_ref.load(Relaxed) {
                 sleep_ms(5);
             }
-            Ok(Arc::new(TestObj::from_ctx(ctx, 99)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 99)).into())
         },
     )))?;
     let catalog = catalog_builder.build()?;
@@ -477,7 +496,7 @@ fn test_catalog_build_depth_waiting() -> Result<()> {
 
     allow_completion.store(true, Relaxed);
     match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        Ok(Ok(obj)) => assert_eq!(0, obj.data),
+        Ok(Ok(obj)) => assert_eq!(0, obj.object.data),
         Ok(Err(e)) => panic!("chain failed: {e}"),
         Err(e) => panic!("chain did not finish: {e:?}"),
     }
@@ -500,7 +519,7 @@ fn test_catalog_cycle_at_max_depth() -> Result<()> {
             format!("g{i}@1").parse()?,
             move |ctx| {
                 ctx.build_str_blocking::<TestObj>(&next)?;
-                Ok(Arc::new(TestObj::from_ctx(ctx, i)))
+                Ok(Arc::new(TestObj::from_ctx(ctx, i)).into())
             },
         )))?;
     }
@@ -529,7 +548,7 @@ fn test_catalog_cancel_stops_waiting_for_subrequest() -> Result<()> {
             // The error is irrelevant: the point is that this returns promptly.
             let _ = ctx.build_str_blocking::<TestObj>("b");
             returned_ref.store(true, Relaxed);
-            Ok(Arc::new(TestObj::from_ctx(ctx, 1)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 1)).into())
         },
     )))?;
     catalog_builder.add(Arc::new(Generator::new_constant(
@@ -539,7 +558,7 @@ fn test_catalog_cancel_stops_waiting_for_subrequest() -> Result<()> {
                 ctx.cancel_if_unrequested()?;
                 sleep_ms(10);
             }
-            Ok(Arc::new(TestObj::from_ctx(ctx, 2)))
+            Ok(Arc::new(TestObj::from_ctx(ctx, 2)).into())
         },
     )))?;
     let catalog = catalog_builder.build()?;

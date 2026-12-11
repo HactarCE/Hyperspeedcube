@@ -106,7 +106,10 @@ impl BuildCtx {
     ///
     /// This is a wrapper around [`Catalog::build_blocking()`] that ensures
     /// cancellations propagate to the subrequest.
-    pub fn build_blocking<T: CatalogObject>(&self, id: &CatalogId) -> Result<Arc<T>> {
+    pub fn build_blocking<T: CatalogObject>(
+        &self,
+        id: &CatalogId,
+    ) -> Result<MigratedCatalogObject<T>> {
         self.cancel_if_unrequested()?;
 
         let (new_request, call_if_new) = self.catalog().new_request(id, self.depth);
@@ -169,7 +172,10 @@ impl BuildCtx {
     ///
     /// This is a wrapper around [`Catalog::build_blocking()`] that parses an ID
     /// from a string and ensures cancellations propagate to the subrequest.
-    pub fn build_str_blocking<T: CatalogObject>(&self, id_str: &str) -> Result<Arc<T>> {
+    pub fn build_str_blocking<T: CatalogObject>(
+        &self,
+        id_str: &str,
+    ) -> Result<MigratedCatalogObject<T>> {
         let type_name = T::catalog_type_name();
         self.build_blocking(
             &id_str
@@ -183,7 +189,7 @@ impl BuildCtx {
     pub fn build_list_blocking<T: CatalogObject>(
         &self,
         arg: &CatalogIdValue,
-    ) -> Result<Vec<Arc<T>>> {
+    ) -> Result<Vec<MigratedCatalogObject<T>>> {
         arg.clone()
             .into_list()?
             .into_iter()
@@ -231,13 +237,14 @@ impl BuildCtx {
         }
 
         // Ensure that ID of constructed object matches ID of request
-        if let Ok(obj) = &result {
-            if self.id() == obj.id() {
+        if let Ok(migrated_obj) = &result {
+            let constructed_id = migrated_obj.object.id();
+            if self.id() == constructed_id {
                 // ID of constructed object matches ID of request. ok.
-            } else if let Some(other_cache_entry) = cache.get(&obj.id().to_string())
-                && let CacheEntry::Done(other_result) = other_cache_entry
-                && let Ok(other_obj) = other_result
-                && Arc::ptr_eq(other_obj, obj)
+            } else if let Some(stored_cache_entry) = cache.get(&constructed_id.to_string())
+                && let CacheEntry::Done(stored_result) = stored_cache_entry
+                && let Ok(stored_obj) = stored_result
+                && Arc::ptr_eq(&stored_obj.object, &migrated_obj.object)
             {
                 // ID of constructed object is different from ID of request, but
                 // object matches cache entry with constructed ID. i.e., request
@@ -248,7 +255,7 @@ impl BuildCtx {
                     "{} `{}` has ID `{}` when built",
                     T::catalog_type_name(),
                     self.id(),
-                    obj.id(),
+                    constructed_id,
                 ));
             }
         }
@@ -258,7 +265,7 @@ impl BuildCtx {
 }
 
 /// Object generator.
-pub struct Generator<T> {
+pub struct Generator<T: CatalogObject> {
     /// Catalog ID without any parameters or subset.
     pub id: VersionedCatalogWord,
     /// Parameter types, ranges, and defaults.
@@ -281,7 +288,7 @@ pub struct Generator<T> {
     pub generate: GenerateFn<T>,
 }
 
-impl<T> fmt::Debug for Generator<T> {
+impl<T: CatalogObject> fmt::Debug for Generator<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct(&format!("Generator<{}>", std::any::type_name::<T>()))
             .field("id", &self.id)
@@ -302,7 +309,7 @@ impl<T: CatalogObject> Generator<T> {
     /// The object is constructed only when requested.
     pub fn new_constant(
         id: VersionedCatalogWord,
-        generate: impl 'static + Send + Sync + Fn(BuildCtx) -> Result<Arc<T>>,
+        generate: impl 'static + Send + Sync + Fn(BuildCtx) -> Result<MigratedCatalogObject<T>>,
     ) -> Self {
         Self {
             id,
@@ -314,10 +321,23 @@ impl<T: CatalogObject> Generator<T> {
         }
     }
 
+    /// Returns an error if the ID does not match the generator parameters and
+    /// canonicalizes the ID according to the generator.
+    ///
+    /// This catches most common error. Integer bounds are not checked.
+    ///
+    /// This method does not account for ID redirects.
+    ///
+    /// This method is idempotent.
+    pub fn validate_and_canonicalize(&self, id: CatalogId) -> Result<CatalogId> {
+        self.validate(&id)?;
+        Ok(self.canonicalize(id))
+    }
+
     /// Returns an error if the ID does not match the generator parameters.
     ///
     /// This catches most common error. Integer bounds are not checked.
-    pub fn validate(&self, id: &CatalogId) -> Result<()> {
+    fn validate(&self, id: &CatalogId) -> Result<()> {
         if self.validation.allow_empty && id.args().is_empty() && id.subsets.is_empty() {
             return Ok(());
         }
@@ -358,7 +378,7 @@ impl<T: CatalogObject> Generator<T> {
     ///
     /// This method is idempotent.
     #[must_use]
-    pub fn canonicalize(&self, mut id: CatalogId) -> CatalogId {
+    fn canonicalize(&self, mut id: CatalogId) -> CatalogId {
         // Canonicalize empty argument list
         if id.args().is_empty() {
             id.args = None;
@@ -384,7 +404,7 @@ impl<T: CatalogObject> Generator<T> {
 }
 
 /// Type of [`Generator::generate`].
-pub type GenerateFn<T> = Box<dyn Send + Sync + Fn(BuildCtx) -> Result<Arc<T>>>;
+pub type GenerateFn<T> = Box<dyn Send + Sync + Fn(BuildCtx) -> Result<MigratedCatalogObject<T>>>;
 
 /// Subset parameter for a [`Generator`].
 #[derive(Debug, Clone)]

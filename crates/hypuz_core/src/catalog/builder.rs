@@ -122,7 +122,7 @@ impl CatalogBuilder {
 
     /// Constructs the catalog.
     pub fn build(self) -> Result<Catalog> {
-        let mut catalog_data = self
+        let catalog_data = self
             .catalog_data
             .lock()
             .take()
@@ -139,28 +139,13 @@ impl CatalogBuilder {
             }
         }
 
-        // Add fallback `PuzzleMigration` that forwards requests to the `Puzzle`
-        // subcatalog.
-        let puzzle_migration_subcatalog = catalog_data.get_subcatalog_mut::<PuzzleMigration>();
-        puzzle_migration_subcatalog.fallback_generator = Some(Arc::new(FallbackGenerator {
-            validate_and_canonicalize_id: Box::new(|cat, id| {
-                cat.validate_and_canonicalize_id::<Puzzle>(id)
-            }),
-            generate: Box::new(|build_ctx| {
-                Ok(Arc::new(PuzzleMigration::new_trivial(
-                    build_ctx.build_blocking::<Puzzle>(build_ctx.id())?,
-                )))
-            }),
-            include_task: false,
-        }));
-
         let mut ret = Catalog(Arc::new(catalog_data));
 
         // Populate puzzle list
         let mut puzzle_list = vec![];
         for id in &*self.puzzle_list.lock() {
             match ret.build_blocking::<PuzzleListEntry>(id) {
-                Ok(puzzle_list_entry) => puzzle_list.push(puzzle_list_entry),
+                Ok(migrated_obj) => puzzle_list.push(migrated_obj.object),
                 Err(e) => ret.logger.log(e.to_log_line()),
             }
         }

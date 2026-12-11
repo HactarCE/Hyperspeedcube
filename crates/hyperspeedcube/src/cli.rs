@@ -27,7 +27,7 @@ pub(crate) enum Subcommand {
     About,
     /// Print information about a puzzle or generator as JSON.
     Puzzle {
-        /// Puzzle or generator ID(s) (such as `ft_cube` or `ft_cube(3)`)
+        /// Puzzle or generator ID(s) (such as `cube_ft` or `cube_ft(3)`)
         ids: Vec<String>,
     },
     /// Print all non-experimental puzzle and puzzle generator IDs.
@@ -78,7 +78,9 @@ pub(crate) fn exec(subcommand: Subcommand) -> Result<()> {
             for puzzle_id in ids {
                 let catalog_id = CatalogId::from_str(&puzzle_id)
                     .map_err(|e| eyre!("error parsing ID string: {e}"))?;
-                let puzzle_list_entry = catalog.build_blocking::<PuzzleListEntry>(&catalog_id)?;
+                let puzzle_list_entry = catalog
+                    .build_blocking::<PuzzleListEntry>(&catalog_id)?
+                    .object;
                 requested_puzzles.push(puzzle_list_entry.to_cli());
             }
             write_json_output(&requested_puzzles)?;

@@ -1071,8 +1071,9 @@ mod tests {
         prefs.online_mode = true;
 
         let puzzle: Arc<Puzzle> = hyperpuzzle::catalog()
-            .build_blocking(&"ft_cube(2)".parse().unwrap())
-            .unwrap();
+            .build_blocking(&"cube_ft(2)".parse().unwrap())
+            .unwrap()
+            .object;
         let mut sim = PuzzleSimulation::new(&puzzle);
 
         // Scramble the puzzle

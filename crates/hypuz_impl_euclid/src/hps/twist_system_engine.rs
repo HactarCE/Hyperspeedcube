@@ -61,6 +61,7 @@ impl HpsEngine for EuclidTwistSystemEngine {
         catalog.add::<TwistSystem>(hps_gen.make_generator(move |build_ctx, _tx, _kwargs| {
             Ok(build_ctx
                 .build_blocking::<TwistSystemProduct>(build_ctx.id())?
+                .object
                 .build(&build_ctx, &mut build_ctx.warn_fn())?)
         }))?;
 

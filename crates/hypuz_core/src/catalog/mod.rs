@@ -29,7 +29,8 @@ mod subcatalog;
 
 pub use builder::CatalogBuilder;
 pub use cancel::CancelFlag;
-use entry::*;
+use entry::CacheEntry;
+pub use entry::{CatalogResult, MigratedCatalogObject};
 pub use error::*;
 pub use generator::*;
 pub use hook::CatalogHook;
@@ -42,7 +43,7 @@ pub use request::*;
 pub use subcatalog::*;
 
 use crate::notify::{NotifyWhenDropped, Waiter};
-use crate::{ColorSystem, Logger, Puzzle, PuzzleMigration, TagSet, TwistSystem, Version};
+use crate::{ColorSystem, Logger, Puzzle, TagSet, TwistSystem, Version};
 
 /// Error indicating that the building the object was canceled.
 #[derive(thiserror::Error, Debug, Default, Copy, Clone, PartialEq, Eq)]
@@ -152,15 +153,12 @@ impl Catalog {
 
         // Make sure the generator exists before creating a cache entry
         let generator = match subcatalog.try_get_generator(&id.base) {
-            Ok(g) => MaybeFallbackGenerator::NotFallback(Arc::clone(g)),
-            Err(e) => match &subcatalog.fallback_generator {
-                Some(g) => MaybeFallbackGenerator::Fallback(Arc::clone(&g)),
-                None => return (Request::new_error(id, e), None),
-            },
+            Ok(g) => Arc::clone(g),
+            Err(e) => return (Request::new_error(id, e), None),
         };
 
         // Validate parameters to avoid cache entries for obvious errors
-        let id = match generator.validate_and_canonicalize(self, id.clone()) {
+        let id = match generator.validate_and_canonicalize(id.clone()) {
             Ok(i) => i,
             Err(e) => return (Request::new_error(id, e), None),
         };
@@ -179,12 +177,24 @@ impl Catalog {
 
             let make_result = move |build_ctx: &BuildCtx| {
                 // Generate
-                let mut result = generator.generate(build_ctx);
+                build_ctx.push_task(format!(
+                    "generating {} `{}`",
+                    T::catalog_type_name(),
+                    build_ctx.id()
+                ));
+
+                // Call `build_ctx.error()` before `pop_task()` so it captures the whole
+                // task stack.
+                let mut result =
+                    (generator.generate)(build_ctx.clone()).map_err(|e| build_ctx.error(e));
+
+                build_ctx.pop_task();
 
                 // Run hooks
-                if let Ok(obj) = &mut result
+                if let Ok(migrated_obj) = &mut result
                     && let Some(subcat) = build_ctx.request.catalog.get_subcatalog::<T>()
                 {
+                    let obj = &mut migrated_obj.object;
                     build_ctx.push_task("executing matching hooks".to_string());
                     for hook in &subcat.hooks {
                         if let Some(wildcard_values) = hook.id_pattern.match_wildcards(obj.id()) {
@@ -221,28 +231,6 @@ impl Catalog {
         });
 
         (request, call_if_new)
-    }
-
-    /// Validates and canonicalizes an ID.
-    ///
-    /// Returns an error if there is no such generator or if the ID is invalid.
-    pub fn validate_and_canonicalize_id<T: CatalogObject>(
-        &self,
-        id: CatalogId,
-    ) -> Result<CatalogId> {
-        let Some(subcatalog) = self.get_subcatalog::<T>() else {
-            bail!("{} catalog is empty", T::catalog_type_name());
-        };
-
-        let generator = match subcatalog.try_get_generator(&id.base) {
-            Ok(g) => MaybeFallbackGenerator::NotFallback(Arc::clone(g)),
-            Err(e) => match &subcatalog.fallback_generator {
-                Some(g) => MaybeFallbackGenerator::Fallback(Arc::clone(&g)),
-                None => return Err(e),
-            },
-        };
-
-        generator.validate_and_canonicalize(self, id)
     }
 }
 

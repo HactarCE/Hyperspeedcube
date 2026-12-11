@@ -49,6 +49,8 @@ pub struct PuzzleProduct {
 }
 
 impl CatalogObject for PuzzleProduct {
+    type MigrationData = <Puzzle as CatalogObject>::MigrationData;
+
     fn catalog_type_name() -> &'static str {
         "factor puzzle"
     }

@@ -1,7 +1,7 @@
 use super::*;
 
 pub struct CatalogHook<T> {
-    /// ID of the color scheme to modify.
+    /// ID of the catalog object to modify.
     ///
     /// This ID may contain [`CatalogIdValue::Wildcard`], which match any ID
     /// value. The values filling in these wildcards are passed as parameters to
@@ -12,7 +12,7 @@ pub struct CatalogHook<T> {
     /// high-priority hooks are called **last**.
     pub priority: i64,
 
-    /// Callback to run to modify a color system.
+    /// Callback to run to modify a catalog object.
     pub callback: Box<dyn Send + Sync + Fn(&mut Arc<T>, Vec<CatalogIdValue>) -> eyre::Result<()>>,
 }
 

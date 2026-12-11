@@ -138,7 +138,7 @@ fn puzzles_in_list(catalog: &Catalog) -> Vec<Arc<PuzzleListEntry>> {
                 && !g.params.is_empty()
                 && let Ok(list_entry) = catalog.build_blocking::<PuzzleListEntry>(&g.default_id())
             {
-                list_entry
+                list_entry.object
             } else {
                 Arc::clone(entry)
             }

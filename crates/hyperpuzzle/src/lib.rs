@@ -9,11 +9,11 @@
 //! # use hyperpuzzle::{CatalogId, Puzzle};
 //! hyperpuzzle::load_global_catalog();
 //!
-//! let id: CatalogId = "ft_cube(3)".parse().unwrap();
+//! let id: CatalogId = "cube_ft(3)".parse().unwrap();
 //! let puzzle: Arc<Puzzle> = hyperpuzzle::catalog().build_blocking(id).unwrap();
 //! assert_eq!("3x3x3", puzzle.meta.name);
 //!
-//! let id: CatalogId = "ft_cube(2)".parse().unwrap();
+//! let id: CatalogId = "cube_ft(2)".parse().unwrap();
 //! let puzzle: Arc<Puzzle> = hyperpuzzle::catalog().build_blocking(id).unwrap();
 //! assert_eq!("2x2x2", puzzle.meta.name);
 //! ```

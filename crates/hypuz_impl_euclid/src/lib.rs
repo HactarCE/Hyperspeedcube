@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ecow::eco_format;
-use eyre::{OptionExt, Result};
+use eyre::{OptionExt, Result, bail};
 use hypergroup::{CoxeterMatrix, IsometryGroup};
 use hypermath::pga::Motor;
 use hypermath::prelude::*;
@@ -182,10 +182,14 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
                     name: "Product".to_string(),
                     aliases: vec![],
                     tags: product_tags.clone(),
-                }))
+                })
+                .into())
             } else {
-                let factors =
-                    build_ctx.build_list_blocking::<PuzzleListEntry>(&build_ctx.id().args()[0])?;
+                let factors = build_ctx
+                    .build_list_blocking::<PuzzleListEntry>(&build_ctx.id().args()[0])?
+                    .into_iter()
+                    .map(|factor| factor.object)
+                    .collect_vec();
 
                 Ok(Arc::new(PuzzleListEntry {
                     id: build_ctx.id().clone(),
@@ -195,7 +199,8 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
                     tags: make_puzzle_tag_set(
                         factors.iter().map(|factor| factor.tags.ndim()).sum(),
                     )?,
-                }))
+                })
+                .into())
             }
         }),
     }))?;
@@ -206,8 +211,19 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
         subset_params: vec![],
         validation: GeneratorParamValidation { allow_empty: false },
         generate: Box::new(|build_ctx| {
-            let factors =
-                build_ctx.build_list_blocking::<PuzzleProduct>(&build_ctx.id().args()[0])?;
+            let factors: Vec<_> = build_ctx
+                .build_list_blocking::<PuzzleProduct>(&build_ctx.id().args()[0])?
+                .into_iter()
+                .map(|factor| {
+                    if !factor.migrations.is_empty() {
+                        bail!(
+                            "twist migrations for product puzzle factors are not yet implemented"
+                        );
+                    } else {
+                        Ok(factor.object)
+                    }
+                })
+                .try_collect()?;
             let computed_id = product_id(factors.iter().map(|f| f.id()));
             if computed_id != *build_ctx.id() {
                 // Redirect so that the result is saved in the cache entry for
@@ -219,7 +235,7 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
                 .try_fold(PuzzleProduct::direct_product_identity(), |a, b| {
                     a.direct_product(&b)
                 })
-                .map(Arc::new)
+                .map(|product| Arc::new(product).into())
         }),
     }))?;
 
@@ -236,19 +252,33 @@ fn add_puzzles_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
     Ok(())
 }
 
-fn build_product_puzzle_impl(build_ctx: BuildCtx) -> Result<Arc<Puzzle>> {
-    let meta = build_ctx.build_blocking::<PuzzleListEntry>(build_ctx.id())?;
-    let puzzle_product = build_ctx.build_blocking::<PuzzleProduct>(build_ctx.id())?;
+fn build_product_puzzle_impl(build_ctx: BuildCtx) -> Result<MigratedCatalogObject<Puzzle>> {
+    let meta = build_ctx
+        .build_blocking::<PuzzleListEntry>(build_ctx.id())?
+        .object;
+
+    let MigratedCatalogObject {
+        object: puzzle_product,
+        migrations,
+    } = build_ctx.build_blocking::<PuzzleProduct>(build_ctx.id())?;
+
     let colors = match puzzle_product.colors_id() {
-        Some(colors_id) => build_ctx.build_blocking::<ColorSystem>(&colors_id)?,
+        Some(colors_id) => build_ctx.build_blocking::<ColorSystem>(&colors_id)?.object,
         None => puzzle_product.build_ad_hoc_color_system()?,
     };
     let twists = match puzzle_product.twists_id() {
-        Some(twists_id) => build_ctx.build_blocking::<TwistSystem>(&twists_id)?,
+        Some(twists_id) => build_ctx.build_blocking::<TwistSystem>(&twists_id)?.object,
         None => TwistSystemProduct::new_empty(puzzle_product.ndim())
-            .build(&build_ctx, &mut build_ctx.warn_fn())?,
+            .build(&build_ctx, &mut build_ctx.warn_fn())?
+            .into(),
     };
-    puzzle_product.build(&build_ctx, meta, colors, twists, &mut build_ctx.warn_fn())
+    let puzzle =
+        puzzle_product.build(&build_ctx, meta, colors, twists, &mut build_ctx.warn_fn())?;
+
+    Ok(MigratedCatalogObject {
+        object: puzzle,
+        migrations,
+    })
 }
 
 fn add_twist_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<()> {
@@ -269,10 +299,11 @@ fn add_twist_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<
             build_ctx
                 .build_list_blocking::<TwistSystemProduct>(&build_ctx.id().args()[0])?
                 .into_iter()
+                .map(|migrated_obj| migrated_obj.object)
                 .try_fold(TwistSystemProduct::direct_product_identity(), |a, b| {
                     a.direct_product(&b)
                 })
-                .map(Arc::new)
+                .map(|product| Arc::new(product).into())
         }),
     }))?;
 
@@ -282,9 +313,11 @@ fn add_twist_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<
         subset_params: vec![],
         validation: GeneratorParamValidation { allow_empty: false },
         generate: Box::new(|build_ctx| {
-            build_ctx
+            Ok(build_ctx
                 .build_blocking::<TwistSystemProduct>(build_ctx.id())?
-                .build(&build_ctx, &mut build_ctx.warn_fn())
+                .object
+                .build(&build_ctx, &mut build_ctx.warn_fn())?
+                .into())
         }),
     }))?;
 
@@ -313,7 +346,8 @@ fn add_twist_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<
                     jumble_stops: vec![],
                 },
                 &mut build_ctx.warn_fn(),
-            )?))
+            )?)
+            .into())
         }),
     }))?;
 
@@ -335,14 +369,16 @@ fn add_color_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<
         subset_params: vec![],
         validation: GeneratorParamValidation { allow_empty: false },
         generate: Box::new(|build_ctx| {
-            build_ctx
+            Ok(build_ctx
                 .build_list_blocking::<ColorSystem>(&build_ctx.id().args()[0])?
                 .into_iter()
+                .map(|migrated_obj| migrated_obj.object)
                 .try_fold(
                     ColorSystemDisjointUnion::disjoint_union_identity(),
                     |a, b| a.disjoint_union(&ColorSystemDisjointUnion::from_factor_color_system(b)),
                 )?
-                .build()
+                .build()?
+                .into())
         }),
     }))?;
 
