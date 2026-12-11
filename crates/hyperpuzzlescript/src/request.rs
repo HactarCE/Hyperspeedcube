@@ -8,7 +8,7 @@ pub type EvalRequest = Box<dyn Send + FnOnce(&mut Runtime)>;
 /// Handle to access a thread with an HPS runtime.
 ///
 /// This type is cheap to clone.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct EvalRequestTx(mpsc::Sender<EvalRequest>);
 
 impl EvalRequestTx {

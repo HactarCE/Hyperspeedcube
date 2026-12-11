@@ -59,9 +59,9 @@ pub fn define_in(
         /// variable `#id`.
         #[kwargs(kwargs)]
         fn add_color_system(ctx: EvalCtx) -> () {
-            let hps_gen = super::generators::hps_generator_from_kwargs(ctx, kwargs)?;
+            let hps_gen = super::generators::hps_generator_from_kwargs(ctx, &tx, kwargs)?;
             let caller_span = ctx.caller_span;
-            cat.add(hps_gen.make_generator(&tx, move |build_ctx, tx, kwargs| {
+            cat.add(hps_gen.make_generator(move |build_ctx, tx, kwargs| {
                 Ok(tx.eval_blocking_raw(move |runtime| {
                     color_system_from_kwargs(build_ctx, caller_span, runtime, kwargs)
                 })??)

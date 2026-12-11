@@ -113,7 +113,6 @@ pub trait HpsEngine: Send + Sync {
     fn add_catalog_entries(
         &self,
         catalog: &CatalogBuilder,
-        eval_tx: &EvalRequestTx,
         ctx: &mut EvalCtx<'_>,
         hps_gen: HpsGenerator,
     ) -> Result<(), HpsEngineError>;
@@ -134,6 +133,8 @@ pub struct HpsGenerator {
     /// `gen` function and parameters, or `None` if the generator takes no
     /// parameters.
     pub gen_fn: Option<HpsGeneratorFn>,
+    /// HPS handle.
+    pub eval_tx: EvalRequestTx,
 }
 
 /// HPS generator function.
@@ -155,7 +156,6 @@ impl HpsGenerator {
     /// See [`Self::make_generator()`] for details.
     fn make_generator_with_validation<T: CatalogObject>(
         &self,
-        eval_tx: &EvalRequestTx,
         validation: GeneratorParamValidation,
         subset_params: Vec<GeneratorSubsetParam>,
         generate: impl 'static
@@ -164,7 +164,7 @@ impl HpsGenerator {
         + Fn(BuildCtx, &EvalRequestTx, Map) -> Result<Arc<T>, HpsEngineError>,
     ) -> Arc<Generator<T>> {
         let g = self.gen_fn.clone();
-        let tx = eval_tx.clone();
+        let tx = self.eval_tx.clone();
         let self_kwargs = Arc::new(self.kwargs.clone());
         let generate = Arc::new(generate);
         let special_case_for_empty_args = validation.allow_empty;
@@ -233,7 +233,6 @@ impl HpsGenerator {
     /// See [`Self::make_generator()`] for details.
     pub fn make_generator_with_empty<T: CatalogObject>(
         &self,
-        eval_tx: &EvalRequestTx,
         default: Arc<T>,
         generate: impl 'static
         + Send
@@ -241,7 +240,6 @@ impl HpsGenerator {
         + Fn(BuildCtx, &EvalRequestTx, Map) -> Result<Arc<T>, HpsEngineError>,
     ) -> Arc<Generator<T>> {
         self.make_generator_with_validation(
-            eval_tx,
             GeneratorParamValidation { allow_empty: true },
             vec![], // TODO: add subset params
             move |build_ctx, tx, kwargs| {
@@ -264,14 +262,12 @@ impl HpsGenerator {
     ///   if there is no `gen` function.
     pub fn make_generator<T: CatalogObject>(
         &self,
-        eval_tx: &EvalRequestTx,
         generate: impl 'static
         + Send
         + Sync
         + Fn(BuildCtx, &EvalRequestTx, Map) -> Result<Arc<T>, HpsEngineError>,
     ) -> Arc<Generator<T>> {
         self.make_generator_with_validation(
-            eval_tx,
             GeneratorParamValidation { allow_empty: false },
             vec![], // TODO: add subset params
             generate,

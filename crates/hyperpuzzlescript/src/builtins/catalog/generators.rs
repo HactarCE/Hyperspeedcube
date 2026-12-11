@@ -9,10 +9,14 @@ use itertools::Itertools;
 
 use crate::engine::{HpsGenerator, HpsGeneratorFn};
 use crate::util::{ListOrVal, pop_map_key};
-use crate::{Error, ErrorExt, EvalCtx, FnValue, FullDiagnostic, Map, Result, Spanned, Type, Value};
+use crate::{
+    Error, ErrorExt, EvalCtx, EvalRequestTx, FnValue, FullDiagnostic, Map, Result, Spanned, Type,
+    Value,
+};
 
 pub(super) fn hps_generator_from_kwargs(
     ctx: &mut EvalCtx<'_>,
+    eval_tx: &EvalRequestTx,
     mut kwargs: Map,
 ) -> Result<HpsGenerator> {
     pop_kwarg!(kwargs, (id, id_span): String);
@@ -49,6 +53,7 @@ pub(super) fn hps_generator_from_kwargs(
         names,
         kwargs,
         gen_fn,
+        eval_tx: eval_tx.clone(),
     })
 }
 

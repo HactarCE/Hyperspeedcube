@@ -28,12 +28,10 @@ impl HpsEngine for EuclidTwistSystemEngine {
     fn add_catalog_entries(
         &self,
         catalog: &hypuz_core::prelude::CatalogBuilder,
-        eval_tx: &hyperpuzzlescript::EvalRequestTx,
         _ctx: &mut EvalCtx<'_>,
         hps_gen: hyperpuzzlescript::engine::HpsGenerator,
     ) -> Result<(), HpsEngineError> {
         catalog.add::<TwistSystemProduct>(hps_gen.make_generator(
-            eval_tx,
             move |build_ctx, tx, kwargs| {
                 let id = build_ctx.id();
                 unpack_kwargs!(
@@ -60,14 +58,11 @@ impl HpsEngine for EuclidTwistSystemEngine {
             },
         ))?;
 
-        catalog.add::<TwistSystem>(hps_gen.make_generator(
-            eval_tx,
-            move |build_ctx, _tx, _kwargs| {
-                Ok(build_ctx
-                    .build_blocking::<TwistSystemProduct>(build_ctx.id())?
-                    .build(&build_ctx, &mut build_ctx.warn_fn())?)
-            },
-        ))?;
+        catalog.add::<TwistSystem>(hps_gen.make_generator(move |build_ctx, _tx, _kwargs| {
+            Ok(build_ctx
+                .build_blocking::<TwistSystemProduct>(build_ctx.id())?
+                .build(&build_ctx, &mut build_ctx.warn_fn())?)
+        }))?;
 
         Ok(())
     }
