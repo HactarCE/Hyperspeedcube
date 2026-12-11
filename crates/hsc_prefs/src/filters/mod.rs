@@ -57,7 +57,7 @@ pub struct PuzzleFilterPreferences {
 }
 impl schema::PrefsConvert for PuzzleFilterPreferences {
     type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::current::PuzzleFilterPreferences;
+    type SerdeFormat = schema::latest::PuzzleFilterPreferences;
 
     fn to_serde(&self) -> Self::SerdeFormat {
         let Self { presets, sequences } = self;
@@ -68,10 +68,10 @@ impl schema::PrefsConvert for PuzzleFilterPreferences {
             .map(|p| (p.name().clone(), p.value.to_serde_map()))
             .collect();
 
-        schema::current::PuzzleFilterPreferences { presets, sequences }
+        schema::latest::PuzzleFilterPreferences { presets, sequences }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::PuzzleFilterPreferences { presets, sequences } = value;
+        let schema::latest::PuzzleFilterPreferences { presets, sequences } = value;
 
         self.presets.reload_from_serde_map(ctx, presets);
         self.sequences.reload_from_presets_map(
@@ -259,17 +259,17 @@ pub struct FilterSeqPreset {
 }
 impl schema::PrefsConvert for FilterSeqPreset {
     type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::current::FilterSeqPreset;
+    type SerdeFormat = schema::latest::FilterSeqPreset;
 
     fn to_serde(&self) -> Self::SerdeFormat {
-        schema::current::FilterSeqPreset {
+        schema::latest::FilterSeqPreset {
             include_previous: self.include_previous,
             skip: self.skip,
             inner: self.inner.to_serde(),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::FilterSeqPreset {
+        let schema::latest::FilterSeqPreset {
             include_previous,
             skip,
             inner,
@@ -308,16 +308,16 @@ pub struct FilterPreset {
 }
 impl schema::PrefsConvert for FilterPreset {
     type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::current::FilterPreset;
+    type SerdeFormat = schema::latest::FilterPreset;
 
     fn to_serde(&self) -> Self::SerdeFormat {
-        schema::current::FilterPreset {
+        schema::latest::FilterPreset {
             rules: self.rules.iter().map(|rule| rule.to_serde()).collect(),
             fallback_style: self.fallback_style.as_ref().map(|p| p.name()),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::FilterPreset {
+        let schema::latest::FilterPreset {
             rules,
             fallback_style,
         } = value;
@@ -350,7 +350,7 @@ pub struct FilterRule {
 }
 impl schema::PrefsConvert for FilterRule {
     type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::current::FilterRule;
+    type SerdeFormat = schema::latest::FilterRule;
 
     fn to_serde(&self) -> Self::SerdeFormat {
         let Self {
@@ -359,14 +359,14 @@ impl schema::PrefsConvert for FilterRule {
             set,
         } = self;
 
-        schema::current::FilterRule {
+        schema::latest::FilterRule {
             enabled: *enabled,
             style: style.as_ref().map(|p| p.name()),
             set: set.to_serde(),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::FilterRule {
+        let schema::latest::FilterRule {
             enabled,
             style,
             set,

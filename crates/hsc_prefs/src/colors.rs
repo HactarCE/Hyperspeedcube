@@ -14,7 +14,7 @@ pub type ColorScheme = IndexMap<Str, PaletteColor>;
 pub struct ColorSchemePreferences(BTreeMap<String, ColorSystemPreferences>);
 impl schema::PrefsConvert for ColorSchemePreferences {
     type DeserContext = ();
-    type SerdeFormat = BTreeMap<String, schema::current::ColorSystemPreferences>;
+    type SerdeFormat = BTreeMap<String, schema::latest::ColorSystemPreferences>;
 
     fn to_serde(&self) -> Self::SerdeFormat {
         self.0
@@ -153,7 +153,7 @@ pub struct GlobalColorPalette {
 }
 impl schema::PrefsConvert for GlobalColorPalette {
     type DeserContext = ();
-    type SerdeFormat = schema::current::GlobalColorPalette;
+    type SerdeFormat = schema::latest::GlobalColorPalette;
 
     fn to_serde(&self) -> Self::SerdeFormat {
         let Self {
@@ -162,14 +162,14 @@ impl schema::PrefsConvert for GlobalColorPalette {
             builtin_color_sets,
         } = self;
 
-        schema::current::GlobalColorPalette {
+        schema::latest::GlobalColorPalette {
             custom_colors: custom_colors.to_serde_map(),
             builtin_colors: builtin_colors.clone(),
             builtin_color_sets: builtin_color_sets.clone(),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::GlobalColorPalette {
+        let schema::latest::GlobalColorPalette {
             custom_colors,
             builtin_colors,
             builtin_color_sets,

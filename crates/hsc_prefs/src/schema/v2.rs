@@ -10,6 +10,10 @@ pub use crate::{
     InteractionPreferences, Layout, PieceStyle, StylePreferences, ViewPreferences,
 };
 
+/// Preferences file version. This **MUST** be incremented whenever breaking
+/// changes are made to the preferences file format.
+pub const PREFS_FILE_VERSION: i128 = 2;
+
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
 #[serde(default)]
 pub struct Preferences {

@@ -239,16 +239,16 @@ where
     T::SerdeFormat: Default,
 {
     type DeserContext = T::DeserContext;
-    type SerdeFormat = schema::current::PresetsList<T::SerdeFormat>;
+    type SerdeFormat = schema::latest::PresetsList<T::SerdeFormat>;
 
     fn to_serde(&self) -> Self::SerdeFormat {
-        schema::current::PresetsList {
+        schema::latest::PresetsList {
             last_loaded: self.last_loaded.clone(),
             presets: self.to_serde_map(),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::PresetsList {
+        let schema::latest::PresetsList {
             last_loaded,
             presets,
         } = value;
@@ -362,7 +362,7 @@ impl<T: PresetData> PresetsList<T> {
     pub(super) fn set_builtin_presets_from_default_prefs(
         &mut self,
         ctx: &T::DeserContext,
-        defaults: &schema::current::PresetsList<T::SerdeFormat>,
+        defaults: &schema::latest::PresetsList<T::SerdeFormat>,
     ) where
         T: Clone + schema::PrefsConvert,
         T::SerdeFormat: Default + Clone,

@@ -50,7 +50,7 @@ pub const DEFAULT_ANIMATION_PRESET_NAME: &str = "Medium";
 pub const DEFAULT_LAYOUT_PRESET_NAME: &str = "Basic";
 pub const DEFAULT_CUSTOM_STYLE_NAME: &str = "Hidden";
 
-static DEFAULT_PREFS_RAW: LazyLock<schema::current::Preferences> = LazyLock::new(|| {
+static DEFAULT_PREFS_RAW: LazyLock<schema::latest::Preferences> = LazyLock::new(|| {
     serde_norway::from_str(DEFAULT_PREFS_STR).expect("error loading default preferences")
 });
 pub static DEFAULT_PREFS: LazyLock<Preferences> =
@@ -101,7 +101,7 @@ pub struct Preferences {
 }
 impl schema::PrefsConvert for Preferences {
     type DeserContext = ();
-    type SerdeFormat = schema::current::Preferences;
+    type SerdeFormat = schema::latest::Preferences;
 
     fn to_serde(&self) -> Self::SerdeFormat {
         let Self {
@@ -133,7 +133,7 @@ impl schema::PrefsConvert for Preferences {
             .map(|(k, v)| (k.clone(), v.to_serde()))
             .collect();
 
-        schema::current::Preferences {
+        schema::latest::Preferences {
             online_mode: *online_mode,
             check_for_updates: *check_for_updates,
             eula: *eula,
@@ -154,7 +154,7 @@ impl schema::PrefsConvert for Preferences {
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::current::Preferences {
+        let schema::latest::Preferences {
             online_mode,
             check_for_updates,
             eula,
@@ -218,7 +218,7 @@ impl Preferences {
         std::sync::LazyLock::force(&DEFAULT_PREFS);
 
         let mut config = config::Config::builder()
-            .set_default("version", schema::CURRENT_VERSION)
+            .set_default("version", schema::latest::PREFS_FILE_VERSION.to_string())
             .expect("error setting preferences schema version");
 
         // Load default preferences.
@@ -234,7 +234,7 @@ impl Preferences {
         config
             .build()
             .and_then(|c| c.try_deserialize::<schema::AnyVersion>())
-            .map(schema::AnyVersion::into_current)
+            .map(schema::AnyVersion::into_latest)
             .map(|value| schema::PrefsConvert::from_serde(&(), value))
             .unwrap_or_else(|e| {
                 log::warn!("Error loading preferences: {e}");
@@ -261,7 +261,9 @@ impl Preferences {
         self.needs_save = false;
         self.needs_save_eventually = false;
         let (tx, _join_handle) = &*persist::PREFS_SAVE_THREAD;
-        if let Err(e) = tx.send(persist::PrefsSaveCommand::Save(Box::new(self.to_serde()))) {
+        if let Err(e) = tx.send(persist::PrefsSaveCommand::Save(
+            crate::schema::AnyVersion::from_latest(self),
+        )) {
             log::error!("Error saving preferences: {e}");
         }
     }

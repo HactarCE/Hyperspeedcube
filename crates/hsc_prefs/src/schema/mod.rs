@@ -4,22 +4,23 @@ use serde::{Deserialize, Serialize};
 
 pub mod v2;
 
-pub use v2 as current;
-
-pub const CURRENT_VERSION: &str = "v2";
+pub use v2 as latest;
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "version")]
 pub enum AnyVersion {
-    #[serde(rename = "v2")]
+    #[serde(rename = "2")]
     V2(Box<v2::Preferences>),
 }
 impl AnyVersion {
-    pub fn into_current(self) -> current::Preferences {
+    pub fn into_latest(self) -> latest::Preferences {
         match self {
             AnyVersion::V2(p) => *p,
             // for future versions, migrate past versions one step forward
         }
+    }
+    pub fn from_latest(prefs: &crate::Preferences) -> Self {
+        Self::V2(Box::new(prefs.to_serde()))
     }
 }
 

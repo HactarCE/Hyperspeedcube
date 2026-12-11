@@ -8,8 +8,6 @@ mod platform;
 
 pub use platform::*;
 
-use crate::PrefsConvert;
-
 pub(crate) static PREFS_SAVE_THREAD: LazyLock<(
     mpsc::Sender<PrefsSaveCommand>,
     Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -25,7 +23,7 @@ fn spawn_save_thread() -> (
         for command in rx {
             match command {
                 PrefsSaveCommand::Save(prefs) => {
-                    let result = platform::save(&prefs.to_serde());
+                    let result = platform::save(&prefs);
                     match result {
                         Ok(()) => log::debug!("Saved preferences"),
                         Err(e) => log::error!("Error saving preferences: {e}"),
@@ -41,6 +39,6 @@ fn spawn_save_thread() -> (
 
 #[derive(Debug)]
 pub(crate) enum PrefsSaveCommand {
-    Save(Box<crate::schema::current::Preferences>),
+    Save(crate::schema::AnyVersion),
     Quit,
 }
