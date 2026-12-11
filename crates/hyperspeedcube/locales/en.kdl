@@ -1301,6 +1301,32 @@ eula """
 
 eula_checkbox "I promise I am ok with bugs (and all the other stuff above)"
 
+migration {
+  explain """
+    # Migration
+
+    Hyperspeedcube or its puzzle definitions have updated and now your user data is out of date.
+
+    Old: **{old_version}**
+    New: **{new_version}**
+
+    If you plan to stay on the new version, you should migrate your preferences and solves. If you plan to downgrade, you should not.
+  """
+  migrations {
+    heading "Migrations to apply"
+    color_schemes "Color system IDs in preferences"
+    filters "Puzzle IDs in filter presets in preferences"
+    solves_dir "Puzzle IDs in solves directory"
+    stats "Puzzle IDs in statistics file"
+  }
+  backup {
+    heading "Backups to create"
+    backup_preferences "Preferences file ({filename})"
+    backup_solves_dir "Solves directory ({dirname}, {size})"
+    stats "Statistics file ({filename})"
+  }
+}
+
 count {
   default {
     zero "0"

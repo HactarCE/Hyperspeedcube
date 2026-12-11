@@ -16,6 +16,7 @@ mod gui;
 mod leaderboards;
 mod locales;
 mod locales_impl;
+mod migration_check;
 mod update_check;
 mod util;
 
@@ -164,7 +165,7 @@ impl eframe::App for gui::AppUi {
     fn on_exit(&mut self) {
         let prefs = &mut self.app.prefs;
         if prefs.needs_save || prefs.needs_save_eventually {
-            prefs.save();
+            prefs.save(crate::PROGRAM.version.as_deref());
         }
         prefs.block_on_final_save();
     }

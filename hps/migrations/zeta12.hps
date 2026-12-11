@@ -41,7 +41,7 @@ fn migrate_simplex_point(s: Str) -> Str {
         B = "βC",
         U = "βD",
         I = "βE",
-    }[s]
+    }[s] ?? error("unknown named point `${s}`")
 }
 fn migrate_simplex_move(m: Map) -> Map {
     m = replace_all_named_points(m, migrate_simplex_point)
@@ -92,21 +92,21 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
+add_color_system_migration("4_simplex", [], fn() { "4simplex" }, migrate_color_fn = migrate_simplex_point)
 
 // Duoprisms (4D)
-fn migrate_duoprism_move(m: Map) -> Map {
-    replace_all_named_points(m, fn(named_point) {
-        if named_point.matches_regex("^[ηε]") {
-            // Polygon x Polygon
-            return named_point.replace_regex(r"ε", r"a").replace_regex(r"η", r"b")
-        } else {
-            return #{
-                ωA = "aBC", ωB = "aAC", ωC = "aAB", // Triangle x Polygon
-                ψA = "bBC", ψB = "bAC", ψC = "bAB", // Polygon x Triangle
-            }[named_point] ?? error("unknown named point `${named_point}`")
-        }
-    })
+fn migrate_duoprism_point(s: Str) -> Str {
+    if s.matches_regex("^[ηε]") {
+        // Polygon x Polygon
+        return s.replace_regex(r"ε", r"a").replace_regex(r"η", r"b")
+    } else {
+        return #{
+            ωA = "aBC", ωB = "aAC", ωC = "aAB", // Triangle x Polygon
+            ψA = "bBC", ψB = "bAC", ψC = "bAB", // Polygon x Triangle
+        }[s] ?? error("unknown named point `${s}`")
+    }
 }
+fn migrate_duoprism_move(m: Map) -> Map { replace_all_named_points(m, migrate_duoprism_point) }
 add_puzzle_migration(
     "ft_polygonal_duoprism@1",
     [Int, Int, Int, Int],
@@ -140,21 +140,21 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_duoprism_move,
 )
+add_color_system_migration("polygonal_duoprism", [Int, Int], fn(a, b) { "sum(ngon(${a}),ngon(${b}))" }, migrate_color_fn = migrate_duoprism_move)
 
 // Prisms (3D)
-fn migrate_prism_move(m: Map) -> Map {
-    replace_all_named_points(m, fn(named_point) {
-        if named_point.starts_with("F") {
-            // Polygon x Line
-            return named_point.replace_regex(r"^F", r"a")
-        } else {
-            return #{
-                U  = "bA",  D  = "bB",              // Polygon x Line
-                VA = "aBC", VB = "aAC", VC = "aAB", // Triangle x Line
-            }[named_point]
-        }
-    })
+fn migrate_prism_point(s: Str) -> Str {
+    if s.starts_with("F") {
+        // Polygon x Line
+        return s.replace_regex(r"^F", r"a")
+    } else {
+        return #{
+            U  = "bA",  D  = "bB",              // Polygon x Line
+            VA = "aBC", VB = "aAC", VC = "aAB", // Triangle x Line
+        }[s] ?? error("unknown named point `${s}`")
+    }
 }
+fn migrate_prism_move(m: Map) -> Map { replace_all_named_points(m, migrate_prism_point) }
 add_puzzle_migration(
     "ft_polygonal_prism@1",
     [Int, Int, Int],
@@ -173,3 +173,4 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_prism_move,
 )
+add_color_system_migration("polygonal_prism", [Int], fn(n) { "sum(ngon(${b}),line)" }, migrate_color_fn = migrate_prism_point)

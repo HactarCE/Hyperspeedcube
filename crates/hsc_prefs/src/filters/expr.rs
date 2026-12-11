@@ -263,6 +263,38 @@ impl FilterExpr {
         }
     }
 
+    /// Migrates color names in a filter expression string without fully parsing
+    /// it.
+    pub fn migrate<T: AsRef<str> + for<'a> From<&'a str>>(
+        filter_expr_string: &str,
+        mut migrate_color_name: impl FnMut(&str) -> T,
+        mut migrate_piece_type_name: impl FnMut(&str) -> T,
+    ) -> String {
+        let mut out = String::with_capacity(filter_expr_string.len());
+        let mut i = 0;
+        loop {
+            let rest = &filter_expr_string[i..];
+            let Some(c) = rest.chars().next() else { break };
+            if c == '\'' {
+                let end = rest[1..]
+                    .find(|c: char| c.is_whitespace() || parser::OPERATORS.contains(c) || c == '\'')
+                    .map_or(filter_expr_string.len(), |offset| i + 1 + offset);
+                out.push_str(migrate_piece_type_name(&filter_expr_string[i + 1..end]).as_ref());
+                i = end;
+            } else if hypuz_core::notation::charsets::is_family_char(c) {
+                let end = i + rest
+                    .find(|c: char| !hypuz_core::notation::charsets::is_family_char(c))
+                    .unwrap_or(rest.len());
+                out.push_str(migrate_color_name(&filter_expr_string[i..end]).as_ref());
+                i = end;
+            } else {
+                out.push(c);
+                i += c.len_utf8();
+            }
+        }
+        out
+    }
+
     /// Returns an error if the filter is invalid for the given puzzle.
     pub fn validate(&self, puz: &Puzzle) -> Result<(), String> {
         let mut references = HashSet::new();
@@ -332,7 +364,7 @@ mod parser {
 
     use super::*;
 
-    const OPERATORS: &str = "!~&|*$[]{}()";
+    pub(super) const OPERATORS: &str = "!~&|*$[]{}()";
 
     fn is_ignored_char(c: char) -> bool {
         !c.is_whitespace()

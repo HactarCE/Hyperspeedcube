@@ -23,7 +23,7 @@ add_puzzle(id = "line@1", name = "Line",
     params = [layers_param],
     gen = fn(layers) {
         return #{
-            name = "{}" ++ if layers == 3 { "" } else { " ${layers}" },
+            name = "{}" ++ if layers == 3 { "" } else { "${layers}" },
             build = fn() {
                 @util.build_symmetric_shape(@shapes/1d/line.new())
                 #puz.cuts.A = @util/cuts.spaced(layers-1)

@@ -4,6 +4,20 @@ use std::sync::Arc;
 use eyre::Result;
 use hypuz_notation::Node;
 
+/// Migration for color names.
+#[derive(Clone)]
+pub struct ColorMigration {
+    /// Migration function for a color name.
+    pub migrate_color: Arc<dyn Send + Sync + Fn(String) -> Result<String>>,
+}
+
+impl fmt::Debug for ColorMigration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ColorMigration").finish_non_exhaustive()
+    }
+}
+
+/// Migration for puzzle notation.
 #[derive(Clone)]
 pub struct TwistMigration {
     /// Migration function for a whole notation string.

@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use eyre::{OptionExt, eyre};
 use hyperkdl::NodeContentsSchemaProxy;
-use hypuz_core::{PerspectiveDim, Puzzle, Rgb};
+use hypuz_core::{PerColor, PerspectiveDim, Puzzle, Rgb, notation::Str};
 use indexmap::IndexMap;
 
 mod animation;
@@ -68,6 +68,10 @@ pub struct Preferences {
     /// puzzle view.
     #[kdl(skip)]
     pub needs_save_eventually: bool,
+
+    /// Version of the app that most recently saved the preferences.
+    #[kdl(default = "unknown".to_string())]
+    pub hsc_version: String,
 
     pub eula: bool,
     #[kdl(default = default_prefs("online_mode"))]
@@ -146,9 +150,10 @@ impl Preferences {
         })
     }
 
-    pub fn save(&mut self) {
+    pub fn save(&mut self, app_version: Option<&str>) {
         self.needs_save = false;
         self.needs_save_eventually = false;
+        self.hsc_version = app_version.unwrap_or("unknown").to_owned();
         self.remove_empty_data();
         let (tx, _join_handle) = &*persist::PREFS_SAVE_THREAD;
         if let Err(e) = tx.send(persist::PrefsSaveCommand::Save(self.serialize())) {
@@ -228,6 +233,85 @@ impl Preferences {
 
     fn remove_empty_data(&mut self) {
         self.filters.retain(|_k, v| !v.is_default());
+    }
+
+    pub fn color_system_ids(&self) -> impl Iterator<Item = String> {
+        self.color_schemes.0.keys().cloned()
+    }
+
+    pub fn puzzle_ids(&self) -> impl Iterator<Item = String> {
+        self.filters.keys().cloned()
+    }
+
+    /// Migrates catalog IDs throughout the preferences.
+    ///
+    /// - `migrate_puzzle_id` takes an old puzzle ID and returns the new puzzle
+    ///   ID.
+    /// - `migrate_color_system_id` takes an old color system ID and returns the
+    ///   new color system ID.
+    /// - `migrate_color_name_from_puzzle` takes an old puzzle ID and a color
+    ///   name and returns the new color name.
+    /// - `migrate_color_name_from_color_system` takes an old color system ID
+    ///   and a color name and returns the new color name.
+    /// - `migrate_piece_type_name_in_puzzle` takes an old puzzle ID and a piece
+    ///   type name and returns the new piece type name.
+    ///
+    /// Color and piece type names are only migrated if the ID changed. This
+    /// should happen because changing the color or piece type names should
+    /// trigger a version bump.
+    pub fn migrate_ids(
+        &mut self,
+        migrate_puzzle_id: impl Fn(&str) -> String,
+        migrate_color_system_id: impl Fn(&str) -> String,
+        color_names_in_color_system: impl Fn(&str) -> &PerColor<Str>,
+        migrate_color_name_from_puzzle: impl Fn(&str, &str) -> Str,
+        migrate_color_name_from_color_system: impl Fn(&str, &str) -> Str,
+        migrate_piece_type_name_in_puzzle: impl Fn(&str, &str) -> Str,
+    ) {
+        // Migrate color schemes.
+        self.color_schemes.0 = std::mem::take(&mut self.color_schemes.0)
+            .into_iter()
+            .map(|(old_id, mut color_system_prefs)| {
+                let new_id = migrate_color_system_id(&old_id);
+                if new_id != old_id {
+                    color_system_prefs.migrate(color_names_in_color_system(&new_id), |c| {
+                        migrate_color_name_from_color_system(&old_id, &c)
+                    });
+                }
+                (new_id, color_system_prefs)
+            })
+            .collect();
+
+        // Migrate filter presets.
+        self.filters = std::mem::take(&mut self.filters)
+            .into_iter()
+            .map(|(old_id, mut filter_prefs)| {
+                let new_id = migrate_puzzle_id(&old_id);
+                let presets = std::iter::chain(
+                    filter_prefs
+                        .presets
+                        .user_presets_mut()
+                        .map(|preset| &mut preset.value),
+                    filter_prefs
+                        .sequences
+                        .user_presets_mut()
+                        .flat_map(|seq| seq.value.user_presets_mut())
+                        .map(|seq_preset| &mut seq_preset.value.inner),
+                );
+                for preset in presets {
+                    for rule in &mut preset.rules {
+                        rule.expr = FilterExpr::migrate(
+                            &rule.expr,
+                            |c| migrate_color_name_from_puzzle(&old_id, c),
+                            |t| migrate_piece_type_name_in_puzzle(&old_id, t),
+                        );
+                    }
+                }
+                (new_id, filter_prefs)
+            })
+            .collect();
+
+        self.needs_save = true;
     }
 }
 

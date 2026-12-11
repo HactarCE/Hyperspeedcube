@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 use crate::L;
 use crate::gui::PuzzleWidget;
 use crate::leaderboards::LeaderboardsClientState;
+use crate::migration_check::MigrationCheck;
 
 /// How long to wait after auto-saving before auto-saving again.
 const AUTO_SAVE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -27,6 +28,8 @@ pub struct App {
     pub(crate) leaderboards: Arc<Mutex<LeaderboardsClientState>>,
     last_autosave: Instant,
 
+    pub(crate) migration_check: MigrationCheck,
+
     pub active_puzzle: ActivePuzzleWidget,
 
     pub(crate) animation_prefs: ModifiedPreset<AnimationPreferences>,
@@ -37,6 +40,8 @@ impl App {
         let prefs = Preferences::load();
         let stats = hsc_stats::load();
         let leaderboards = LeaderboardsClientState::load();
+
+        let migration_check = MigrationCheck::new(&prefs, &stats);
 
         let animation_prefs = prefs
             .animation
@@ -54,6 +59,8 @@ impl App {
             stats,
             leaderboards,
             last_autosave: Instant::now(),
+
+            migration_check,
 
             active_puzzle: ActivePuzzleWidget::default(),
 
@@ -233,7 +240,7 @@ impl App {
         let now = Instant::now();
         if self.prefs.needs_save && now - self.last_autosave > AUTO_SAVE_TIMEOUT {
             self.last_autosave = now;
-            self.prefs.save();
+            self.prefs.save(crate::PROGRAM.version.as_deref());
         }
     }
 }

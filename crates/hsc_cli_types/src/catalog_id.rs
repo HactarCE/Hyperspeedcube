@@ -140,6 +140,11 @@ impl FromStr for VersionedCatalogWord {
 }
 
 impl VersionedCatalogWord {
+    /// Removes the version number.
+    pub fn strip_versions(&mut self) {
+        self.version = None;
+    }
+
     fn matches(&self, other: &VersionedCatalogWord) -> bool {
         self.word == other.word && self.version.is_none_or(|v| Some(v) == other.version)
     }
@@ -277,6 +282,16 @@ impl CatalogId {
     /// Returns the arguments, or an empty slice if there are none.
     pub fn args(&self) -> &[CatalogIdValue] {
         self.args.as_deref().unwrap_or(&[])
+    }
+
+    /// Removes all version numbers recursively.
+    pub fn strip_versions(&mut self) {
+        self.base.strip_versions();
+        if let Some(args) = &mut self.args {
+            for arg in args {
+                arg.strip_versions();
+            }
+        }
     }
 
     /// If `self` is a pattern that matches `other`, returns the values in
@@ -429,6 +444,19 @@ impl<'de> Deserialize<'de> for CatalogIdValue {
 }
 
 impl CatalogIdValue {
+    /// Removes all version numbers recursively.
+    pub fn strip_versions(&mut self) {
+        match self {
+            CatalogIdValue::Id(id) => id.strip_versions(),
+            CatalogIdValue::List(elems) => {
+                for elem in elems {
+                    elem.strip_versions();
+                }
+            }
+            CatalogIdValue::Wildcard | CatalogIdValue::Error => (),
+        }
+    }
+
     fn expected_got(&self, expected: &'static str) -> CatalogIdError {
         let got = match self {
             CatalogIdValue::Id(_) => "id",

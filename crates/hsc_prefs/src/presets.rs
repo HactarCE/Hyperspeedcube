@@ -84,7 +84,7 @@ impl<T: PresetData> PresetTombstone<T> {
 
 pub trait PresetData: fmt::Debug + PartialEq {
     /// Data to preserve after deleting a preset, and to restore if it
-    /// recreated. This is delete when the program exits.
+    /// recreated. This is deleted when the program exits.
     ///
     /// This is intended to be used to store references to the preset, such as
     /// [`PresetRef`]s.

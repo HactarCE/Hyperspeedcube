@@ -33,9 +33,22 @@ impl hyperkdl::DocSchema for ColorScheme {
         hyperkdl::ChildrenMap::<IndexMap<_, _>>::proxy_to_kdl_doc(&self.0)
     }
 }
+impl ColorScheme {
+    pub fn migrate(
+        &mut self,
+        new_color_names: &[Str],
+        mut migrate_color_name: impl FnMut(Str) -> Str,
+    ) {
+        self.0 = std::mem::take(&mut self.0)
+            .into_iter()
+            .map(|(k, v)| (migrate_color_name(k), v))
+            .collect();
+        crate::enforce_map_keys(&mut self.0, new_color_names);
+    }
+}
 
 #[derive(Debug, Default)]
-pub struct ColorSchemePreferences(BTreeMap<String, ColorSystemPreferences>);
+pub struct ColorSchemePreferences(pub(super) BTreeMap<String, ColorSystemPreferences>);
 impl hyperkdl::NodeContentsSchema for ColorSchemePreferences {
     fn from_kdl_node_contents(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
         hyperkdl::ChildrenMap::<BTreeMap<_, _>>::proxy_from_kdl_node_contents(node, ctx).map(Self)
@@ -69,6 +82,10 @@ impl ColorSchemePreferences {
                 e.into_mut()
             }
         }
+    }
+
+    pub fn all_color_system_ids(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
     }
 }
 
@@ -313,6 +330,17 @@ impl ColorSystemPreferences {
     /// so does not need to be saved.
     fn is_default(&self) -> bool {
         self.schemes.is_default()
+    }
+
+    /// Migrates catalog IDs and color names.
+    pub fn migrate(
+        &mut self,
+        new_color_names: &[Str],
+        mut migrate_color_name: impl FnMut(Str) -> Str,
+    ) {
+        for scheme in self.schemes.iter_all_values_mut() {
+            scheme.migrate(new_color_names, &mut migrate_color_name);
+        }
     }
 }
 

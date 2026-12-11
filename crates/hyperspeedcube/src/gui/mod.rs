@@ -51,6 +51,7 @@ use crate::L;
 pub use crate::app::App;
 use crate::gui::modals::SolveSummaryModal;
 use crate::gui::temp_value::EguiFlag;
+use crate::migration_check::MigrationCheck;
 
 pub struct AppUi {
     pub app: App,
@@ -143,6 +144,12 @@ impl AppUi {
                         self.app.prefs.eula = true;
                     }
                 })
+            });
+        }
+
+        if let MigrationCheck::ModalOpen(migration_plan) = &self.app.migration_check {
+            egui::Modal::new(unique_id!()).show(ui, |ui| {
+                // TODO
             });
         }
 
