@@ -214,6 +214,18 @@ impl FromStr for CatalogId {
     type Err = CatalogIdError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        // HSC 2.0.0-zeta.12 legacy ID format (`puzzle_id:arg1,arg2`)
+        if s.contains(':')
+            && let Some((base_str, args_str)) = s.split_once(':')
+            && let Ok(base) = base_str.parse::<CatalogWord>()
+            && let Ok(args) = args_str
+                .split(',')
+                .map(|s| s.parse::<CatalogIdValue>())
+                .collect::<Result<Vec<CatalogIdValue>, _>>()
+        {
+            return Ok(CatalogId::new(base, args, []));
+        }
+
         CatalogIdValue::from_str(s)?.into_id()
     }
 }
