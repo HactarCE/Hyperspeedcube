@@ -12,7 +12,8 @@
 //! simple values (numbers, strings, or other types that implement
 //! [`hyperkdl::ValueSchema`]):
 //!
-//! - A field with no `#[kdl(...)]` attribute is serialized as an argument
+//! - `#[kdl(argument)]` specifies that the field should be serialized as an
+//!   argument
 //! - `#[kdl(property("..."))]` specifies the property key for a field that
 //!   should be serialized as a property
 //! - `#[kdl(child("..."))]` specifies the node name for a field that should be
@@ -29,6 +30,9 @@
 //!
 //! - `#[kdl(children)]` specifies that the field should be serialized as a list
 //!   of child nodes
+//!
+//! Every field must specify a field style attribute (`argument`, `property`,
+//! `child`, or `children`).
 //!
 //! Within one struct or enum variant, no two fields may have the same property
 //! name or child node name. Only one field may have the `#[kdl(children)]`
