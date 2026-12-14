@@ -25,7 +25,8 @@ impl KdlField<'_> {
             Some(proxy_type) => {
                 let proxy_trait_name = format_ident!("{trait_name}Proxy");
                 let proxy_fn_name = format_ident!("proxy_{fn_name}");
-                quote!(<#proxy_type as ::hyperkdl::#proxy_trait_name<_>>::#proxy_fn_name)
+                let ty = self.proxy_target_ty();
+                quote!(<#proxy_type as ::hyperkdl::#proxy_trait_name<#ty>>::#proxy_fn_name)
             }
             None => {
                 let trait_name = format_ident!("{trait_name}");
@@ -33,6 +34,40 @@ impl KdlField<'_> {
                 quote!(::hyperkdl::#trait_name::#fn_name)
             }
         }
+    }
+
+    /// Type parameter of the schema/proxy trait for this field.
+    fn proxy_target_ty(&self) -> TokenStream {
+        // For `Option<T>` (`optional`) and `Vec<T>` (`children`), the schema
+        // trait is implemented for the inner type `T`, not the wrapper.
+        if self.attrs.optional || matches!(self.attrs.style, KdlFieldStyle::Children) {
+            single_type_arg(&self.field.ty)
+        } else {
+            Some(&self.field.ty)
+        }
+        .map(|ty| quote!(#ty))
+        .unwrap_or(quote!(_)) // infer type
+    }
+}
+
+/// Returns `T` if `ty` is a path with a single generic type argument; e.g.,
+/// `Option<T>` or `Vec<T>`.
+fn single_type_arg(ty: &syn::Type) -> Option<&syn::Type> {
+    if let syn::Type::Path(type_path) = ty
+        && type_path.qself.is_none()
+        && let syn::PathArguments::AngleBracketed(args) = &type_path.path.segments.last()?.arguments
+    {
+        let mut type_args = args.args.iter().filter_map(|arg| match arg {
+            syn::GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        });
+        let inner = type_args.next()?;
+        if type_args.next().is_some() {
+            return None;
+        }
+        Some(inner)
+    } else {
+        None
     }
 }
 
