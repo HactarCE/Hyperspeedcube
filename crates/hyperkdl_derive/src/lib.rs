@@ -51,6 +51,13 @@
 //! `#[kdl(optional)]` is incompatible with `#[kdl(default)]`, `#[kdl(default =
 //! ...)]`, and `#[kdl(argument)]`.
 //!
+//! # Generics
+//!
+//! Generic structs and enums are supported. The generated `impl` reuses the
+//! generic bounds declared on the type, so any bounds required by derived impls
+//! (e.g., `T: NodeContentsSchema` for a field of type `T`) must be declared on
+//! the type.
+//!
 //! # Example
 //!
 //! ```
@@ -204,6 +211,7 @@ pub fn derive_kdl_doc(input: proc_macro::TokenStream) -> proc_macro::TokenStream
 }
 
 fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     match input.data {
         syn::Data::Struct(data_struct) => {
             let type_name = &input.ident;
@@ -240,7 +248,14 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
                 quote! { children },
             ]);
 
-            Ok(gen_impl_doc_schema(type_name, &from_kdl_impl, &to_kdl_impl))
+            Ok(gen_impl_doc_schema(
+                type_name,
+                impl_generics,
+                ty_generics,
+                where_clause,
+                &from_kdl_impl,
+                &to_kdl_impl,
+            ))
         }
         syn::Data::Enum(_) => Err(syn::Error::new_spanned(
             input.ident,
@@ -266,6 +281,7 @@ pub fn derive_kdl_node_contents(input: proc_macro::TokenStream) -> proc_macro::T
 }
 
 fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     match input.data {
         syn::Data::Struct(data_struct) => {
             let type_name = &input.ident;
@@ -302,6 +318,9 @@ fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
 
             Ok(gen_impl_node_contents_schema(
                 type_name,
+                impl_generics,
+                ty_generics,
+                where_clause,
                 &from_kdl_impl,
                 &to_kdl_impl,
             ))
@@ -333,6 +352,7 @@ pub fn derive_kdl_node(input: proc_macro::TokenStream) -> proc_macro::TokenStrea
 }
 
 fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     match input.data {
         syn::Data::Struct(data_struct) => {
             let type_name = &input.ident;
@@ -382,6 +402,9 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
 
             Ok(gen_impl_node_schema(
                 type_name,
+                impl_generics,
+                ty_generics,
+                where_clause,
                 &from_kdl_impl,
                 &to_kdl_impl,
             ))
@@ -446,6 +469,9 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
 
             Ok(gen_impl_node_schema(
                 type_name,
+                impl_generics,
+                ty_generics,
+                where_clause,
                 &from_kdl_impl,
                 &to_kdl_impl,
             ))
@@ -460,12 +486,15 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
 #[must_use]
 fn gen_impl_doc_schema(
     type_name: impl ToTokens,
+    impl_generics: impl ToTokens,
+    ty_generics: impl ToTokens,
+    where_clause: impl ToTokens,
     from_kdl_impl: impl ToTokens,
     to_kdl_impl: impl ToTokens,
 ) -> TokenStream {
     quote! {
         #[automatically_derived]
-        impl ::hyperkdl::DocSchema for #type_name {
+        impl #impl_generics ::hyperkdl::DocSchema for #type_name #ty_generics #where_clause {
             fn from_kdl_doc(
                 doc: &::hyperkdl::kdl::KdlDocument,
                 mut ctx: ::hyperkdl::DeserCtx<'_>,
@@ -483,12 +512,15 @@ fn gen_impl_doc_schema(
 #[must_use]
 fn gen_impl_node_contents_schema(
     type_name: impl ToTokens,
+    impl_generics: impl ToTokens,
+    ty_generics: impl ToTokens,
+    where_clause: impl ToTokens,
     from_kdl_impl: impl ToTokens,
     to_kdl_impl: impl ToTokens,
 ) -> TokenStream {
     quote! {
         #[automatically_derived]
-        impl ::hyperkdl::NodeContentsSchema for #type_name {
+        impl #impl_generics ::hyperkdl::NodeContentsSchema for #type_name #ty_generics #where_clause {
             fn from_kdl_node_contents(
                 node: &::hyperkdl::kdl::KdlNode,
                 mut ctx: ::hyperkdl::DeserCtx<'_>,
@@ -506,12 +538,15 @@ fn gen_impl_node_contents_schema(
 #[must_use]
 fn gen_impl_node_schema(
     type_name: impl ToTokens,
+    impl_generics: impl ToTokens,
+    ty_generics: impl ToTokens,
+    where_clause: impl ToTokens,
     from_kdl_impl: impl ToTokens,
     to_kdl_impl: impl ToTokens,
 ) -> TokenStream {
     quote! {
         #[automatically_derived]
-        impl ::hyperkdl::NodeSchema for #type_name {
+        impl #impl_generics ::hyperkdl::NodeSchema for #type_name #ty_generics #where_clause {
             fn from_kdl_node(
                 node: &::hyperkdl::kdl::KdlNode,
                 mut ctx: ::hyperkdl::DeserCtx<'_>,
