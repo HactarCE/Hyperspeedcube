@@ -85,14 +85,17 @@ pub(crate) enum KdlFieldStyle {
     Children,
 }
 
-pub(crate) fn parse_fields(fields: &syn::Fields) -> syn::Result<Vec<KdlField<'_>>> {
+pub(crate) fn parse_fields(
+    fields: &syn::Fields,
+    field_default: Option<crate::attrs::FieldDefaultAttr>,
+) -> syn::Result<Vec<KdlField<'_>>> {
     let mut arg_index = 0;
     let ret = fields
         .iter()
         .enumerate()
         .map(|(i, field)| {
             let ident = syn::Ident::new(&format!("prop_{i}"), Span::call_site());
-            let attrs = crate::attrs::parse_kdl_field_attrs(&mut arg_index, field)?;
+            let attrs = crate::attrs::parse_kdl_field_attrs(&mut arg_index, field, field_default)?;
             Ok(KdlField {
                 ident,
                 field,
@@ -170,7 +173,8 @@ mod tests {
         let syn::Data::Struct(data) = input.data else {
             panic!("expected struct");
         };
-        let fields = parse_fields(&data.fields)?;
+        let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
+        let fields = parse_fields(&data.fields, struct_attrs.field_default)?;
         Ok(fields.iter().map(KdlField::human_string).collect())
     }
 
@@ -241,5 +245,144 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fields.len(), 2);
+    }
+
+    #[test]
+    fn field_default_child_infers_names_and_allows_overrides() {
+        let fields = parse_struct_fields(
+            "#[kdl(field_default = child)]
+            struct S {
+                foo: i64,
+                #[kdl(optional)]
+                bar: Option<i64>,
+                #[kdl(property(\"qux\"))]
+                baz: i64,
+                r#type: i64,
+            }",
+        )
+        .unwrap();
+        assert_eq!(
+            fields,
+            [
+                "child node \"foo\"",
+                "child node \"bar\"",
+                "property \"qux\"",
+                "child node \"type\"",
+            ],
+        );
+    }
+
+    #[test]
+    fn field_default_property_infers_names() {
+        let fields = parse_struct_fields(
+            "#[kdl(field_default = property)]
+            struct S {
+                foo: i64,
+                r#type: i64,
+            }",
+        )
+        .unwrap();
+        assert_eq!(fields, ["property \"foo\"", "property \"type\""]);
+    }
+
+    #[test]
+    fn field_default_argument_assigns_indices_in_order() {
+        let fields = parse_struct_fields(
+            "#[kdl(field_default = argument)]
+            struct S {
+                a: i64,
+                #[kdl(child(\"b\"))]
+                b: i64,
+                c: i64,
+                #[kdl(argument)]
+                d: i64,
+            }",
+        )
+        .unwrap();
+        assert_eq!(
+            fields,
+            [
+                "argument #1",
+                "child node \"b\"",
+                "argument #2",
+                "argument #3",
+            ],
+        );
+    }
+
+    #[test]
+    fn inferred_raw_ident_conflicts_with_explicit_name() {
+        let err = parse_struct_fields(
+            "#[kdl(field_default = child)]
+            struct S {
+                r#type: i64,
+                #[kdl(child(\"type\"))]
+                ty: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "duplicate child node name \"type\"");
+    }
+
+    #[test]
+    fn optional_is_incompatible_with_inferred_argument() {
+        let err = parse_struct_fields(
+            "#[kdl(field_default = argument)]
+            struct S {
+                #[kdl(optional)]
+                a: Option<i64>,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(optional)] is not compatible with #[kdl(field_default = argument)]",
+        );
+    }
+
+    #[test]
+    fn field_default_is_rejected_on_fields() {
+        let err = parse_struct_fields(
+            "struct S {
+                #[kdl(field_default = child)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid attribute #[kdl(field_default = ...)] for field",
+        );
+    }
+
+    #[test]
+    fn invalid_field_default_value_is_rejected() {
+        let err = parse_struct_fields(
+            "#[kdl(field_default = children)]
+            struct S {
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid #[kdl(field_default = ...)] value \"children\"; expected `argument`, `property`, or `child`",
+        );
+    }
+
+    #[test]
+    fn duplicate_field_default_is_rejected() {
+        let err = parse_struct_fields(
+            "#[kdl(field_default = child)]
+            #[kdl(field_default = property)]
+            struct S {
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "duplicate #[kdl(field_default = ...)] attribute",
+        );
     }
 }

@@ -7,12 +7,36 @@ use syn::spanned::Spanned;
 
 use crate::fields::KdlFieldStyle;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KdlFieldDefault {
+    Argument,
+    Property,
+    Child,
+}
+impl fmt::Display for KdlFieldDefault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Argument => "argument",
+            Self::Property => "property",
+            Self::Child => "child",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FieldDefaultAttr {
+    pub style: KdlFieldDefault,
+    pub span: Span,
+}
+
 pub(crate) struct StructAttrs {
     pub node_name: Option<String>,
+    pub field_default: Option<FieldDefaultAttr>,
 }
 
 pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<StructAttrs> {
     let mut node_name = None;
+    let mut field_default = None;
     for SpannedKdlAttr { attr, span } in find_kdl_attrs(attrs)? {
         match attr {
             KdlAttr::Name(name) => {
@@ -24,6 +48,15 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
                 }
                 node_name = Some(name);
             }
+            KdlAttr::FieldDefault(style) => {
+                if field_default.is_some() {
+                    return Err(syn::Error::new(
+                        span,
+                        "duplicate #[kdl(field_default = ...)] attribute",
+                    ));
+                }
+                field_default = Some(FieldDefaultAttr { style, span });
+            }
             other => {
                 return Err(syn::Error::new(
                     span,
@@ -32,7 +65,10 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
             }
         }
     }
-    Ok(StructAttrs { node_name })
+    Ok(StructAttrs {
+        node_name,
+        field_default,
+    })
 }
 
 pub(crate) struct KdlFieldAttrs {
@@ -51,6 +87,7 @@ pub(crate) struct KdlFieldAttrs {
 pub(crate) fn parse_kdl_field_attrs(
     arg_index: &mut usize,
     field: &syn::Field,
+    field_default: Option<FieldDefaultAttr>,
 ) -> syn::Result<KdlFieldAttrs> {
     let mut style = None;
     let mut optional = false;
@@ -110,6 +147,12 @@ pub(crate) fn parse_kdl_field_attrs(
                     "invalid attribute #[kdl(name = ...)] for field",
                 ));
             }
+            KdlAttr::FieldDefault(_) => {
+                return Err(syn::Error::new(
+                    span,
+                    "invalid attribute #[kdl(field_default = ...)] for field",
+                ));
+            }
         }
     }
 
@@ -120,24 +163,64 @@ pub(crate) fn parse_kdl_field_attrs(
         ));
     }
 
-    if optional && matches!(style, Some(KdlFieldStyle::Argument(_))) {
+    let (style, inferred_from_field_default) = match style {
+        Some(style) => (style, false),
+        None => {
+            let field_default = field_default.ok_or_else(|| {
+                syn::Error::new_spanned(
+                    field,
+                    "field is missing #[kdl(...)] attribute specifying how to serialize it",
+                )
+            })?;
+            let style = match field_default.style {
+                KdlFieldDefault::Argument => {
+                    let index = *arg_index;
+                    *arg_index += 1;
+                    KdlFieldStyle::Argument(index)
+                }
+                KdlFieldDefault::Property => {
+                    KdlFieldStyle::Property(field_name(field).ok_or_else(|| {
+                        syn::Error::new_spanned(
+                            field,
+                            "cannot infer property name for unnamed field",
+                        )
+                    })?)
+                }
+                KdlFieldDefault::Child => {
+                    KdlFieldStyle::ChildNode(field_name(field).ok_or_else(|| {
+                        syn::Error::new_spanned(
+                            field,
+                            "cannot infer child node name for unnamed field",
+                        )
+                    })?)
+                }
+            };
+            (style, true)
+        }
+    };
+
+    if optional && matches!(style, KdlFieldStyle::Argument(_)) {
         return Err(syn::Error::new(
             optional_span.unwrap_or_else(Span::call_site),
-            "#[kdl(optional)] is not compatible with #[kdl(argument)]",
+            if inferred_from_field_default {
+                "#[kdl(optional)] is not compatible with #[kdl(field_default = argument)]"
+            } else {
+                "#[kdl(optional)] is not compatible with #[kdl(argument)]"
+            },
         ));
     }
 
     Ok(KdlFieldAttrs {
-        style: style.ok_or_else(|| {
-            syn::Error::new_spanned(
-                field,
-                "field is missing #[kdl(...)] attribute specifying how to serialize it",
-            )
-        })?,
+        style,
         optional,
         default_value,
         proxy,
     })
+}
+
+fn field_name(field: &syn::Field) -> Option<String> {
+    let name = field.ident.as_ref()?.to_string();
+    Some(name.strip_prefix("r#").unwrap_or(&name).to_owned())
 }
 
 fn set_style(
@@ -196,6 +279,7 @@ fn find_kdl_attrs(attrs: &[syn::Attribute]) -> syn::Result<Vec<SpannedKdlAttr>> 
                     }
                 }
                 "proxy" => KdlAttr::Proxy(meta.value()?.parse()?),
+                "field_default" => KdlAttr::FieldDefault(parse_field_default(&meta)?),
                 key => {
                     return Err(meta.error(format!("unknown #[kdl(...)] attribute {key:?}")));
                 }
@@ -234,6 +318,25 @@ fn parse_lit_str_value(
     }
 }
 
+fn parse_field_default(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<KdlFieldDefault> {
+    let value = meta.value()?;
+    let ident: syn::Ident = value.parse()?;
+    if !is_end_of_attr(&value) {
+        return Err(value.error("#[kdl(field_default = ...)] requires an identifier"));
+    }
+    match ident.to_string().as_str() {
+        "argument" => Ok(KdlFieldDefault::Argument),
+        "property" => Ok(KdlFieldDefault::Property),
+        "child" => Ok(KdlFieldDefault::Child),
+        other => Err(syn::Error::new(
+            ident.span(),
+            format!(
+                "invalid #[kdl(field_default = ...)] value {other:?}; expected `argument`, `property`, or `child`"
+            ),
+        )),
+    }
+}
+
 fn parse_parenthesized_lit_str(
     meta: &syn::meta::ParseNestedMeta<'_>,
     attr_name: &str,
@@ -260,6 +363,8 @@ enum KdlAttr {
     Optional,
     Default(Option<syn::Expr>),
     Proxy(syn::Type),
+
+    FieldDefault(KdlFieldDefault),
 }
 impl fmt::Display for KdlAttr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -275,6 +380,7 @@ impl fmt::Display for KdlAttr {
                 write!(f, "#[kdl(default = {})]", expr.to_token_stream())
             }
             KdlAttr::Proxy(ty) => write!(f, "#[kdl(proxy = {})]", ty.to_token_stream()),
+            KdlAttr::FieldDefault(style) => write!(f, "#[kdl(field_default = {style})]"),
         }
     }
 }

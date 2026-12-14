@@ -29,14 +29,15 @@ pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<
 
 /// Database of solve statistics.
 #[derive(Debug, Default, Clone, PartialEq, Eq, hyperkdl_derive::Doc)]
+#[kdl(field_default = child)]
 pub struct StatsDb {
     /// Timestamp of the last time the document was modified.
     ///
     /// `None` indicates that the value is unknown.
-    #[kdl(child("last_modified"), optional, proxy = hyperkdl::SingleArgument<hsc_log::KdlProxy>)]
+    #[kdl(optional, proxy = hyperkdl::SingleArgument<hsc_log::KdlProxy>)]
     pub last_modified: Option<Timestamp>,
     /// Puzzle PBs, indexed by catalog ID string.
-    #[kdl(child("puzzles"), proxy = hyperkdl::ChildrenMap)]
+    #[kdl(proxy = hyperkdl::ChildrenMap)]
     pub puzzles: BTreeMap<String, PuzzlePBs>,
 }
 impl StatsDb {
@@ -190,18 +191,19 @@ impl NewPbs {
 
 /// Personal bests for a single puzzle.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = child)]
 pub struct PuzzlePBs {
     /// First solve.
-    #[kdl(child("first"), optional)]
+    #[kdl(optional)]
     pub first: Option<FirstSolve>,
     /// Fewest move count PB.
-    #[kdl(child("fmc"), optional)]
+    #[kdl(optional)]
     pub fmc: Option<FmcPB>,
     /// Speedsolving PB.
-    #[kdl(child("speed"), optional)]
+    #[kdl(optional)]
     pub speed: Option<SpeedPB>,
     /// Blindsolving PB.
-    #[kdl(child("blind"), optional)]
+    #[kdl(optional)]
     pub blind: Option<SpeedPB>,
 }
 
@@ -217,20 +219,20 @@ impl PuzzlePBs {
 
 /// First solve.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = argument)]
 pub struct FirstSolve {
     /// Timestamp when the puzzle was first solved.
-    #[kdl(argument, proxy = hsc_log::KdlProxy)]
+    #[kdl(proxy = hsc_log::KdlProxy)]
     pub time: Timestamp,
 }
 
 /// Twist count PB.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct FmcPB {
     /// Log file path within the `solves` directory.
-    #[kdl(property("file"))]
     pub file: String,
     /// Twist count in Slice Turn Metric.
-    #[kdl(property("stm"))]
     pub stm: i64,
 }
 
@@ -243,12 +245,11 @@ impl FmcPB {
 
 /// Speed PB.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct SpeedPB {
     /// Log file path within the `solves` directory.
-    #[kdl(property("file"))]
     pub file: String,
     /// Duration in milliseconds.
-    #[kdl(property("duration"))]
     pub duration: i64,
 }
 

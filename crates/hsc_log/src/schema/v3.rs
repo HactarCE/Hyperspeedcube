@@ -25,9 +25,10 @@ pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<
 ///
 /// A single log file may contain multiple solves.
 #[derive(Debug, Default, Clone, PartialEq, Eq, hyperkdl_derive::Doc)]
+#[kdl(field_default = child)]
 pub struct LogFile {
     /// Information about the software that created the log file.
-    #[kdl(child("program"), optional)]
+    #[kdl(optional)]
     pub program: Option<Program>,
     /// List of solves.
     #[kdl(children)]
@@ -57,31 +58,31 @@ impl LogFile {
 
 /// Information about the software that created the log file.
 #[derive(Debug, Clone, PartialEq, Eq, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct Program {
     /// Name of the program.
-    #[kdl(property("name"), optional)]
+    #[kdl(optional)]
     pub name: Option<String>,
     /// Version number.
     ///
     /// - There should be no leading `v`.
     /// - The version number should ideally follow [Semantic Versioning](https://semver.org/)
     ///   with respect to the contents of the log file.
-    #[kdl(property("version"), optional)]
+    #[kdl(optional)]
     pub version: Option<String>,
 }
 
 /// Solve of a puzzle.
 #[derive(Debug, Clone, PartialEq, Eq, hyperkdl_derive::Node, hyperkdl_derive::NodeContents)]
-#[kdl(name = "solve")]
+#[kdl(name = "solve", field_default = child)]
 pub struct Solve {
     /// Whether the log includes replay events. Default `false`.
-    #[kdl(child("replay"), optional)]
+    #[kdl(optional)]
     pub replay: Option<bool>,
 
     /// Puzzle info.
     ///
     /// This is the only part of a solve that is strictly required.
-    #[kdl(child("puzzle"))]
     pub puzzle: LogPuzzle,
     /// Whether the puzzle has been solved from a scramble.
     ///
@@ -93,11 +94,11 @@ pub struct Solve {
     ///
     /// This corresponds exactly to whether there is a [`LogEvent::EndSolve`] in
     /// `log` that has _not_ been undone.
-    #[kdl(child("solved"), default = false)]
+    #[kdl(default = false)]
     pub solved: bool,
     /// Number of milliseconds that the log has been open for, across all
     /// sessions.
-    #[kdl(child("duration"), optional)]
+    #[kdl(optional)]
     pub duration: Option<i64>,
 
     // pub macros: (),
@@ -107,7 +108,7 @@ pub struct Solve {
     /// Scramble.
     ///
     /// This is applied to the puzzle with [`LogEvent::Scramble`].
-    #[kdl(child("scramble"), optional)]
+    #[kdl(optional)]
     pub scramble: Option<Scramble>,
     /// List of events.
     ///
@@ -116,20 +117,20 @@ pub struct Solve {
     ///
     /// If the log does not include replay events, then undone events are not
     /// included.
-    #[kdl(child("log"), proxy = hyperkdl::ChildrenList<LogEvent>)]
+    #[kdl(proxy = hyperkdl::ChildrenList<LogEvent>)]
     pub log: Vec<LogEvent>,
     /// Time Stamp Authority signature using [`Solve::digest_v1()`].
-    #[kdl(child("tsa_signature_v1"), optional)]
+    #[kdl(optional)]
     pub tsa_signature_v1: Option<String>,
     /// Time Stamp Authority signature using [`Solve::digest_v2()`].
-    #[kdl(child("tsa_signature_v2"), optional)]
+    #[kdl(optional)]
     pub tsa_signature_v2: Option<String>,
     /// Time Stamp Authority signature using [`Solve::digest_v3()`].
-    #[kdl(child("tsa_signature_v3"), optional)]
+    #[kdl(optional)]
     pub tsa_signature_v3: Option<String>,
     /// Time Stamp Authority signature using [`Solve::digest_v3()`], encoded as
     /// base64 with redundant CA certificates removed.
-    #[kdl(child("tsa_signature_v4"), optional)]
+    #[kdl(optional)]
     pub tsa_signature_v4: Option<String>,
 }
 
@@ -177,37 +178,37 @@ impl Solve {
 
 /// Puzzle info.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct LogPuzzle {
     /// Puzzle ID.
-    #[kdl(property("id"))] // TODO: merge version into the ID
+    // TODO: merge version into the ID
     pub id: String,
     /// Puzzle version number.
     ///
     /// - There must be no leading `v`.
     /// - The version number should ideally follow [Semantic Versioning](https://semver.org/)
     ///   with respect to the contents of the log file.
-    #[kdl(property("version"))]
     pub version: String,
 }
 
 /// Scramble info.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct Scramble {
     /// Scramble type selected by the user.
     #[kdl(argument, proxy = KdlProxy)]
     pub ty: ScrambleType,
     /// Scramble algorithm version.
-    #[kdl(property("version"))]
     pub version: u32,
     /// Optional timestamp at which the scramble was generated.
-    #[kdl(property("time"), optional, proxy = KdlProxy)]
+    #[kdl(optional, proxy = KdlProxy)]
     pub time: Option<Timestamp>,
     /// Optional random seed which, in conjunction with the timestamp,
     /// deterministically generates the twists sequence.
     ///
     /// If this is not present, then the scramble is assumed to have been
     /// generated nondeterministically.
-    #[kdl(property("seed"), optional)]
+    #[kdl(optional)]
     pub seed: Option<String>,
     /// Twist sequence to apply to the puzzle, using standard notation.
     #[kdl(child("twists"))]
@@ -251,15 +252,14 @@ impl Scramble {
 
 /// Randomness data fetched from a randomness beacon to seed the scramble.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
 pub struct DrandRound {
     /// Round number.
-    #[kdl(property("round"))]
     pub round: i64,
     /// Signature from which the scramble is derived.
-    #[kdl(property("signature"))]
     pub signature: String,
     /// Previous signature (empty if unchained).
-    #[kdl(property("previous_signature"), optional)]
+    #[kdl(optional)]
     pub previous_signature: Option<String>,
 }
 impl DrandRound {
