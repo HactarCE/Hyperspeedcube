@@ -154,8 +154,7 @@ impl PuzzleStyleStates {
         }
         self.cached_blocking_pieces = new_cache_value;
 
-        // TODO: make crate-wide function for f32<->u8 conversion
-        let amt = (blocking_amount * 255.0) as u8;
+        let amt = hypermath::util::unit_f32_to_u8(blocking_amount);
         let target = self.mask_for_pieces(&pieces);
         self.set_states_with_opposite(
             &target,
@@ -303,15 +302,11 @@ impl StyleState {
         let opacity_order = [hs, hp, ss, sp, gp, bld, Some(base)]; // `ugp` and `def` is handled separately
         let size_order = [hs, hp, ss, sp, ugp, gp, bld, Some(base)];
 
-        fn f32_to_u8(f: f32) -> u8 {
-            (f.clamp(0.0, 1.0) * 255.0) as u8
-        }
-
         // Apply styles in order from highest priority to lowest priority. Use
         // `.is_bld_safe()` to ensure that we do not reveal information about
         // blindfolded stickers.
         StyleValues {
-            face_opacity: f32_to_u8(
+            face_opacity: hypermath::util::unit_f32_to_u8(
                 min([
                     ugp.and_then(|s| s.face_opacity),
                     max(opacity_order.map(|s| s?.face_opacity)),
@@ -323,7 +318,7 @@ impl StyleState {
                 color_order.map(|s| s?.face_color.filter(|c| c.is_bld_safe(self.blind))),
             ),
 
-            outline_opacity: f32_to_u8(
+            outline_opacity: hypermath::util::unit_f32_to_u8(
                 min([
                     ugp.and_then(|s| s.outline_opacity),
                     max(opacity_order.map(|s| s?.outline_opacity)),
@@ -340,7 +335,7 @@ impl StyleState {
                 hyperpuzzle::Rgb::mix(
                     c,
                     styles.blocking_outline_color,
-                    self.blocking_amount as f32 / 255.0,
+                    hypermath::util::u8_to_f32_unit(self.blocking_amount),
                 )
             }),
             outline_lighting: first_or_default(color_order.map(|s| s?.outline_lighting)),
@@ -349,7 +344,7 @@ impl StyleState {
                 * hypermath::util::lerp(
                     first_or_default(size_order.map(|s| s?.outline_size)),
                     styles.blocking_outline_size,
-                    self.blocking_amount as f32 / 255.0,
+                    hypermath::util::u8_to_f32_unit(self.blocking_amount),
                 ),
         }
     }

@@ -724,7 +724,7 @@ impl NdEuclidPuzzleRenderer {
                     let edges_range = edges_buffer_start..edges_buffer_index;
 
                     GeometryBucket {
-                        opacity: opacity as f32 / 255.0,
+                        opacity: hypermath::util::u8_to_f32_unit(opacity),
                         triangles_range,
                         edges_range,
                     }

@@ -51,12 +51,11 @@ impl Rgb {
     /// from 0 to 1.
     pub fn sinebow(t: f32) -> Rgb {
         let x = 0.5 - t;
+        let channel = |offset: f32| {
+            hypermath::util::unit_f32_to_u8((std::f32::consts::PI * (x + offset)).sin().powi(2))
+        };
         Rgb {
-            rgb: [
-                (255.0 * (std::f32::consts::PI * (x + 0.0 / 3.0)).sin().powi(2)) as u8,
-                (255.0 * (std::f32::consts::PI * (x + 1.0 / 3.0)).sin().powi(2)) as u8,
-                (255.0 * (std::f32::consts::PI * (x + 2.0 / 3.0)).sin().powi(2)) as u8,
-            ],
+            rgb: [channel(0.0 / 3.0), channel(1.0 / 3.0), channel(2.0 / 3.0)],
         }
     }
 }

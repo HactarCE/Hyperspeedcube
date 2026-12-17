@@ -248,6 +248,17 @@ pub fn minimize_angle(angle: Float, preferred_sign: Option<Sign>) -> Float {
     }
 }
 
+/// Converts a normalized `f32` in `0..=1` to a `u8` in `0..=255`, clamping
+/// out-of-range inputs.
+pub fn unit_f32_to_u8(x: f32) -> u8 {
+    (x.clamp(0.0, 1.0) * 255.0) as u8
+}
+
+/// Converts a `u8` in `0..=255` to a normalized `f32` in `0..=1`.
+pub fn u8_to_f32_unit(x: u8) -> f32 {
+    x as f32 / 255.0
+}
+
 /// Returns the angle in the range `0..τ`. Angles approximately equal to τ are
 /// coerced to 0.
 pub fn canonicalize_angle(angle: Float) -> Float {
@@ -268,6 +279,19 @@ pub fn approx_rem_euclid(n: Float, d: Float) -> Float {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_f32_u8_conversions() {
+        assert_eq!(unit_f32_to_u8(0.0), 0);
+        assert_eq!(unit_f32_to_u8(1.0), 255);
+        assert_eq!(unit_f32_to_u8(0.5), 127);
+        assert_eq!(unit_f32_to_u8(-1.0), 0);
+        assert_eq!(unit_f32_to_u8(2.0), 255);
+
+        assert_eq!(u8_to_f32_unit(0), 0.0);
+        assert_eq!(u8_to_f32_unit(255), 1.0);
+        assert_eq!(u8_to_f32_unit(127), 127.0 / 255.0);
+    }
 
     #[test]
     fn test_iter_ones() {
