@@ -813,8 +813,7 @@ struct DepthsAndColors {
     depths: array<f32, 5>,
     colors: array<vec4<f32>, 5>,
 }
-fn compare_and_swap(a: DepthsAndColors, i: i32, j: i32) -> DepthsAndColors {
-    var in = a; // TODO: this line shouldn't be necessary. workaround for https://github.com/gfx-rs/wgpu/issues/4920
+fn compare_and_swap(in: DepthsAndColors, i: i32, j: i32) -> DepthsAndColors {
     let swap = in.depths[i] < in.depths[j];
 
     var out = in;
