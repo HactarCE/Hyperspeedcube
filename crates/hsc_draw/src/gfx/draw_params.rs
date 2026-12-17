@@ -19,10 +19,7 @@ pub struct PuzzleGeometryCacheKey {
 
     target_size: [u32; 2],
     rot: Option<pga::Motor>,
-    // TODO: piece styles in here?
     piece_transforms: PerPiece<Matrix>,
-    // TODO(optimization): matrix to apply on GPU to currently-twisting pieces on GPU
-    // TODO: colors in here?
 }
 
 /// Complete set of values that determines 3D gizmo vertex positions.

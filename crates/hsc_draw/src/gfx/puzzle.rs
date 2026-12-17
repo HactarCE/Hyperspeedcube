@@ -131,6 +131,8 @@ pub struct NdEuclidPuzzleRenderer {
 
     /// Most recently used draw parameters.
     last_draw_params: Option<DrawParams>,
+    /// Most recently used piece transforms, uploaded to the GPU.
+    uploaded_piece_transforms: Option<PerPiece<Matrix>>,
     /// Filter mode to use when scaling the render.
     pub filter_mode: wgpu::FilterMode,
 
@@ -157,6 +159,7 @@ impl Clone for NdEuclidPuzzleRenderer {
             is_placeholder_model: self.is_placeholder_model,
 
             last_draw_params: None,
+            uploaded_piece_transforms: None,
             filter_mode: wgpu::FilterMode::default(),
 
             polygon_texture_needs_clear: false,
@@ -210,6 +213,7 @@ impl NdEuclidPuzzleRenderer {
             gizmo_vertex_3d_positions: CachedGpuCompute::new(Arc::clone(gfx)),
 
             last_draw_params: None,
+            uploaded_piece_transforms: None,
             filter_mode: wgpu::FilterMode::default(),
 
             polygon_texture_needs_clear: false,
@@ -502,19 +506,7 @@ impl NdEuclidPuzzleRenderer {
         }
 
         // Write the piece transforms.
-        {
-            let piece_transforms_data: Vec<f32> = draw_params
-                .piece_transforms
-                .iter_values()
-                .flat_map(|m| m.as_slice())
-                .map(|&x| x as f32)
-                .collect();
-            self.gfx.queue.write_buffer(
-                &self.buffers.piece_transforms,
-                0,
-                bytemuck::cast_slice(&piece_transforms_data),
-            );
-        }
+        self.write_piece_transforms(&draw_params.piece_transforms);
 
         // Write the position of the 4D camera.
         {
@@ -738,6 +730,30 @@ impl NdEuclidPuzzleRenderer {
         }
 
         Ok(buckets)
+    }
+    /// Writes piece transforms to the GPU.
+    fn write_piece_transforms(&mut self, piece_transforms: &PerPiece<Matrix>) {
+        if self.uploaded_piece_transforms.as_ref() == Some(piece_transforms) {
+            return;
+        }
+
+        let ndim = self.model.ndim as usize;
+        let elems_per_piece = ndim * ndim;
+
+        // Full upload.
+        let mut data = Vec::with_capacity(piece_transforms.len() * elems_per_piece);
+        data.extend(
+            piece_transforms
+                .iter_values()
+                .flat_map(|m| m.as_slice())
+                .map(|&x| x as f32),
+        );
+        self.gfx.queue.write_buffer(
+            &self.buffers.piece_transforms,
+            0,
+            bytemuck::cast_slice(&data),
+        );
+        self.uploaded_piece_transforms = Some(piece_transforms.clone());
     }
     fn write_geometry_for_style_mask(
         &self,
