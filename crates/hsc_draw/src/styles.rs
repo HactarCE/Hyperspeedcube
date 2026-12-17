@@ -1,8 +1,10 @@
 use hsc_prefs::StyleColorMode;
+pub use hsc_prefs::StyleMask;
 
-/// Values for how to draw a piece, depending on its style state.
+/// Values for how to draw a style target (a sticker or a piece's internals),
+/// depending on its style state.
 #[derive(Debug, Default, Copy, Clone, PartialEq)]
-pub struct PieceStyleValues {
+pub struct StyleValues {
     /// Sticker face opacity.
     pub face_opacity: u8, // TODO: linear or gamma??
     /// Sticker face color.

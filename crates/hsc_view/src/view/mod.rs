@@ -84,7 +84,7 @@ impl PuzzleView {
 
             colors,
             temp_colors: None,
-            styles: PuzzleStyleStates::new(puzzle.pieces.len()),
+            styles: PuzzleStyleStates::new(Arc::clone(&puzzle)),
             filters: PuzzleFiltersState::new(prefs.first_custom_style()),
 
             show_puzzle_hover: false,
@@ -180,11 +180,16 @@ impl PuzzleView {
 
     /// Updates the current piece styles based on interaction.
     fn update_styles(&mut self, animation_prefs: &AnimationPreferences) {
-        let hovered_piece = None.or_else(|| Some(self.nd_euclid()?.puzzle_hover_state()?.piece));
+        let hover_state = self.nd_euclid().and_then(|nd| nd.puzzle_hover_state());
+        let (hovered_piece, hovered_sticker) = match hover_state.filter(|_| self.show_puzzle_hover)
+        {
+            Some(hover_state) => (Some(hover_state.piece), hover_state.sticker),
+            None => (None, None),
+        };
 
-        // Update hovered piece.
-        self.styles
-            .set_hovered_piece(hovered_piece.filter(|_| self.show_puzzle_hover));
+        // Update hovered piece and sticker.
+        self.styles.set_hovered_piece(hovered_piece);
+        self.styles.set_hovered_sticker(hovered_sticker);
 
         // Update blocking state.
         let puzzle = self.puzzle();

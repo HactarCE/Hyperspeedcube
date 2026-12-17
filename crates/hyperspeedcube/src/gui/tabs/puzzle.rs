@@ -457,7 +457,7 @@ impl PuzzleWidget {
         } else {
             1.0
         };
-        let piece_styles = view.styles.values(prefs, outline_scale);
+        let styles = view.styles.values(prefs, outline_scale);
         let show_puzzle_hover = view.show_puzzle_hover;
         let show_gizmo_hover = view.show_gizmo_hover;
         let temp_gizmo_highlight = view.temp_gizmo_highlight.take();
@@ -472,7 +472,7 @@ impl PuzzleWidget {
                 nd_euclid,
                 &sim,
                 sticker_colors,
-                piece_styles,
+                styles,
                 show_puzzle_hover,
                 show_gizmo_hover,
                 temp_gizmo_highlight,
@@ -765,7 +765,7 @@ fn show_nd_euclid_puzzle_view(
     nd_euclid: &mut NdEuclidViewState,
     sim: &Arc<Mutex<PuzzleSimulation>>,
     sticker_colors: Vec<[u8; 3]>,
-    piece_styles: Vec<(PieceStyleValues, PieceMask)>,
+    styles: Vec<(StyleValues, StyleMask)>,
     show_puzzle_hover: bool,
     show_gizmo_hover: bool,
     temp_gizmo_highlight: Option<Axis>,
@@ -938,7 +938,7 @@ fn show_nd_euclid_puzzle_view(
 
         internals_color: prefs.styles.internals_color.rgb,
         sticker_colors,
-        piece_styles,
+        styles,
         piece_transforms,
     };
 

@@ -94,6 +94,8 @@ pub type ColorSet = Set64<Color>;
 
 /// Dense set of pieces in a puzzle.
 pub type PieceMask = TiMask<Piece>;
+/// Dense set of stickers in a puzzle.
+pub type StickerMask = TiMask<Sticker>;
 /// Dense set of piece types in a puzzle.
 pub type PieceTypeMask = TiMask<PieceType>;
 

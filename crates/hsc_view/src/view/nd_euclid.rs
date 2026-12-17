@@ -285,7 +285,7 @@ impl NdEuclidViewState {
 
         let cursor_pos = self.cursor_pos?;
 
-        let interactable_pieces = styles.interactable_pieces(prefs);
+        let interactable = styles.interactable_mask(prefs);
 
         let sticker_ranges = self
             .geom
@@ -306,7 +306,10 @@ impl NdEuclidViewState {
         .map(|(piece, tri_range)| (piece, None, tri_range));
 
         itertools::chain(sticker_ranges, internals_ranges)
-            .filter(|(piece, _sticker, _mesh_range)| interactable_pieces.contains(*piece))
+            .filter(|(piece, sticker, _mesh_range)| match sticker {
+                Some(sticker) => interactable.stickers.contains(*sticker),
+                None => interactable.piece_internals.contains(*piece),
+            })
             .flat_map(|(piece, sticker, &mesh_range)| {
                 self.puzzle_triangle_hovers(
                     &sim,

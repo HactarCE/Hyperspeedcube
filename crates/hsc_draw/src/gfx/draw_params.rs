@@ -1,7 +1,7 @@
 use hypermath::prelude::*;
 use hyperpuzzle::prelude::*;
 
-use crate::{NdEuclidCamera, PieceStyleValues};
+use crate::{NdEuclidCamera, StyleMask, StyleValues};
 
 /// Complete set of values that determines 3D puzzle vertex positions.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -63,9 +63,10 @@ pub struct DrawParams {
     pub internals_color: [u8; 3],
     /// RGB for each sticker color.
     pub sticker_colors: Vec<[u8; 3]>,
-    /// Styles for sets of pieces. The piece masks should be disjoint and their
-    /// union should be the set of all pieces in the puzzle.
-    pub piece_styles: Vec<(PieceStyleValues, PieceMask)>,
+    /// Styles for sets of style targets (stickers and pieces' internals). The
+    /// masks should be disjoint and their union should cover every style target
+    /// in the puzzle.
+    pub styles: Vec<(StyleValues, StyleMask)>,
     /// N-dimensional transform for each piece.
     pub piece_transforms: PerPiece<Matrix>,
 }
@@ -81,7 +82,7 @@ impl DrawParams {
 
     /// Returns whether there is any animated style.
     pub fn any_animated(&self) -> bool {
-        self.piece_styles.iter().any(|(style_values, _piece_set)| {
+        self.styles.iter().any(|(style_values, _style_mask)| {
             style_values.face_color.is_animated() || style_values.outline_color.is_animated()
         })
     }

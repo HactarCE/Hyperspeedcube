@@ -1,4 +1,6 @@
-use hypuz_core::Rgb;
+use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign};
+
+use hypuz_core::{PieceMask, Rgb, StickerMask};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
@@ -98,5 +100,89 @@ impl StyleColorMode {
             StyleColorMode::FromSticker | StyleColorMode::FixedColor { .. } => false,
             StyleColorMode::Rainbow => true,
         }
+    }
+}
+
+/// Set of style targets: individual stickers and pieces' internals.
+///
+/// The two halves are independent, so a piece's stickers and its internals may
+/// have different styles. `piece_internals` is a set of pieces, where each bit
+/// represents all non-sticker surfaces of one piece.
+///
+/// This is the result of evaluating a [`crate::FilterExpr`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StyleMask {
+    /// Styled stickers.
+    pub stickers: StickerMask,
+    /// Pieces whose internals are styled.
+    pub piece_internals: PieceMask,
+}
+
+impl StyleMask {
+    /// Constructs an empty mask.
+    pub fn new_empty(piece_count: usize, sticker_count: usize) -> Self {
+        Self {
+            stickers: StickerMask::new_empty(sticker_count),
+            piece_internals: PieceMask::new_empty(piece_count),
+        }
+    }
+    /// Constructs a mask containing all style targets.
+    pub fn new_full(piece_count: usize, sticker_count: usize) -> Self {
+        Self {
+            stickers: StickerMask::new_full(sticker_count),
+            piece_internals: PieceMask::new_full(piece_count),
+        }
+    }
+    /// Returns whether the mask is empty.
+    pub fn is_empty(&self) -> bool {
+        self.stickers.is_empty() && self.piece_internals.is_empty()
+    }
+    /// Returns the complement of the mask.
+    #[must_use]
+    pub fn complement(&self) -> Self {
+        Self {
+            stickers: !&self.stickers,
+            piece_internals: !&self.piece_internals,
+        }
+    }
+    /// Returns the set of pieces with at least one selected surface.
+    pub fn piece_mask(&self, puz: &hypuz_core::Puzzle) -> PieceMask {
+        let mut pieces = self.piece_internals.clone();
+        for sticker in self.stickers.iter() {
+            pieces.insert(puz.stickers[sticker].piece);
+        }
+        pieces
+    }
+}
+
+impl BitAndAssign<&Self> for StyleMask {
+    fn bitand_assign(&mut self, rhs: &Self) {
+        self.stickers &= &rhs.stickers;
+        self.piece_internals &= &rhs.piece_internals;
+    }
+}
+
+impl BitAnd<&Self> for StyleMask {
+    type Output = Self;
+
+    fn bitand(mut self, rhs: &Self) -> Self::Output {
+        self &= rhs;
+        self
+    }
+}
+
+impl BitOrAssign<&Self> for StyleMask {
+    fn bitor_assign(&mut self, rhs: &Self) {
+        self.stickers |= &rhs.stickers;
+        self.piece_internals |= &rhs.piece_internals;
+    }
+}
+
+impl BitOr<&Self> for StyleMask {
+    type Output = Self;
+
+    fn bitor(mut self, rhs: &Self) -> Self::Output {
+        self |= rhs;
+        self
     }
 }

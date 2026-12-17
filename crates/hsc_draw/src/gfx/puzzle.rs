@@ -26,6 +26,7 @@ use super::bindings::WgpuPassExt;
 use super::draw_params::{GizmoGeometryCacheKey, PuzzleGeometryCacheKey};
 use super::structs::*;
 use super::{CachedTexture2d, DrawParams, GraphicsState, pipelines};
+use crate::StyleMask;
 
 /// Near and far plane distance (assuming no FOV). Larger number means less
 /// clipping far from the camera, but also less Z buffer precision.
@@ -551,7 +552,7 @@ impl NdEuclidPuzzleRenderer {
             .map(|(i, &[r, g, b, _])| (hyperpuzzle::Rgb { rgb: [r, g, b] }, i as u32))
             .collect();
         for c in draw_params
-            .piece_styles
+            .styles
             .iter()
             .flat_map(|(style_values, _)| [style_values.face_color, style_values.outline_color])
         {
@@ -570,35 +571,40 @@ impl NdEuclidPuzzleRenderer {
             .color_palette_texture
             .write(&color_palette_data);
 
-        if draw_params.piece_styles.is_empty() {
+        if draw_params.styles.is_empty() {
             // If there's no pieces at all, then this is ok. But if there are
-            // any pieces, then we need at least one piece style as a fallback.
+            // any pieces, then we need at least one style as a fallback.
             if !self.puzzle_pieces.is_empty() {
-                log::error!("No piece styles");
+                log::error!("No styles");
             }
             return Ok(vec![]);
-        }
-
-        // Create a map from pieces to styles.
-        let mut piece_style_indices = self.puzzle_pieces.map_ref(|_, _| 0);
-        for (i, (_style, piece_set)) in draw_params.piece_styles.iter().enumerate() {
-            for piece in piece_set.iter() {
-                piece_style_indices[piece] = i;
-            }
         }
 
         let mut polygon_color_ids_data = vec![0; self.model.polygon_count];
         let mut outline_color_ids_data = vec![0; self.model.edge_count];
         let mut outline_radii_data = vec![0.0; self.model.edge_count];
 
-        for (piece, stickers) in &self.puzzle_pieces {
-            let style = draw_params.piece_styles[piece_style_indices[piece]].0;
+        for (style, style_mask) in &draw_params.styles {
+            let style = *style;
 
             // Should the faces/outlines use the sticker color?
             let face_color_mode = style.face_color;
             let outline_color_mode = style.outline_color;
 
-            for &sticker in stickers {
+            let outline_color_id_for = |sticker_color: u32| {
+                let mut id = match outline_color_mode {
+                    StyleColorMode::FromSticker => sticker_color,
+                    StyleColorMode::FixedColor { color } => color_ids[&color],
+                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
+                };
+                if !style.outline_lighting {
+                    // Disable lighting by setting highest bit
+                    id |= 0x8000_0000;
+                }
+                id
+            };
+
+            for sticker in style_mask.stickers.iter() {
                 let sticker_range = self.model.sticker_ranges[sticker];
                 let sticker_color =
                     FACES_BASE_COLOR_ID + self.puzzle_sticker_colors[sticker].0 as u32;
@@ -612,16 +618,8 @@ impl NdEuclidPuzzleRenderer {
                 polygon_color_ids_data[sticker_range.polygon_range()].fill(face_color_id);
 
                 // Write sticker outline colors.
-                let mut outline_color_id = match outline_color_mode {
-                    StyleColorMode::FromSticker => sticker_color,
-                    StyleColorMode::FixedColor { color } => color_ids[&color],
-                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-                };
-                if !style.outline_lighting {
-                    // Disable lighting by setting highest bit
-                    outline_color_id |= 0x8000_0000;
-                }
-                outline_color_ids_data[sticker_range.edge_range()].fill(outline_color_id);
+                outline_color_ids_data[sticker_range.edge_range()]
+                    .fill(outline_color_id_for(sticker_color));
                 // Write sticker outline radii.
                 outline_radii_data[sticker_range.edge_range()].fill(
                     OUTLINE_RADIUS_SCALE_FACTOR
@@ -630,34 +628,28 @@ impl NdEuclidPuzzleRenderer {
                 );
             }
 
-            let internals_range = self.model.piece_internals_ranges[piece];
+            for piece in style_mask.piece_internals.iter() {
+                let internals_range = self.model.piece_internals_ranges[piece];
 
-            // Write internals face colors.
-            let face_color_id = match face_color_mode {
-                StyleColorMode::FromSticker => INTERNALS_COLOR_ID,
-                StyleColorMode::FixedColor { color } => color_ids[&color],
-                StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-            };
-            polygon_color_ids_data[internals_range.polygon_range()].fill(face_color_id);
+                // Write internals face colors.
+                let face_color_id = match face_color_mode {
+                    StyleColorMode::FromSticker => INTERNALS_COLOR_ID,
+                    StyleColorMode::FixedColor { color } => color_ids[&color],
+                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
+                };
+                polygon_color_ids_data[internals_range.polygon_range()].fill(face_color_id);
 
-            // Write internals outline colors.
-            let mut outline_color_id = match outline_color_mode {
-                StyleColorMode::FromSticker => INTERNALS_COLOR_ID,
-                StyleColorMode::FixedColor { color } => color_ids[&color],
-                StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-            };
-            if !style.outline_lighting {
-                // Disable lighting by setting highest bit
-                outline_color_id |= 0x8000_0000;
+                // Write internals outline colors.
+                outline_color_ids_data[internals_range.edge_range()]
+                    .fill(outline_color_id_for(INTERNALS_COLOR_ID));
+                // Write internals outline radii.
+                outline_radii_data[internals_range.edge_range()].fill(
+                    OUTLINE_RADIUS_INTERNALS_SCALE
+                        * OUTLINE_RADIUS_SCALE_FACTOR
+                        * self.model.global_outline_scale
+                        * style.outline_size,
+                );
             }
-            outline_color_ids_data[internals_range.edge_range()].fill(outline_color_id);
-            // Write internals outline radii.
-            outline_radii_data[internals_range.edge_range()].fill(
-                OUTLINE_RADIUS_INTERNALS_SCALE
-                    * OUTLINE_RADIUS_SCALE_FACTOR
-                    * self.model.global_outline_scale
-                    * style.outline_size,
-            );
         }
 
         // Ok but now actually write that data.
@@ -671,7 +663,7 @@ impl NdEuclidPuzzleRenderer {
 
         // Make a list of unique opacity values in sorted order.
         let mut bucket_opacities: Vec<u8> = draw_params
-            .piece_styles
+            .styles
             .iter()
             .flat_map(|(style, _)| [style.face_opacity, style.outline_opacity])
             .sorted_unstable()
@@ -682,24 +674,25 @@ impl NdEuclidPuzzleRenderer {
         for (i, &opacity) in bucket_opacities.iter().enumerate() {
             bucket_id_by_opacity[opacity as usize] = i as u8;
         }
-        // For each bucket, get the set of pieces whose faces/edges are in that
-        // bucket.
-        let empty_piece_set = PieceMask::new_empty(self.puzzle_pieces.len());
-        let mut bucket_face_pieces = vec![empty_piece_set; bucket_opacities.len()];
-        let mut bucket_edge_pieces = bucket_face_pieces.clone();
-        for (style, piece_set) in &draw_params.piece_styles {
+        // For each bucket, get the set of style targets whose faces/edges
+        // are in that bucket.
+        let empty_style_mask =
+            StyleMask::new_empty(self.puzzle_pieces.len(), self.puzzle_sticker_colors.len());
+        let mut bucket_face_masks = vec![empty_style_mask; bucket_opacities.len()];
+        let mut bucket_edge_masks = bucket_face_masks.clone();
+        for (style, style_mask) in &draw_params.styles {
             let triangles_bucket_id = bucket_id_by_opacity[style.face_opacity as usize];
-            bucket_face_pieces[triangles_bucket_id as usize] |= piece_set;
+            bucket_face_masks[triangles_bucket_id as usize] |= style_mask;
 
             let edges_bucket_id = bucket_id_by_opacity[style.outline_opacity as usize];
-            bucket_edge_pieces[edges_bucket_id as usize] |= piece_set;
+            bucket_edge_masks[edges_bucket_id as usize] |= style_mask;
         }
 
         // If the first bucket is totally transparent, then skip it.
         if bucket_opacities.first() == Some(&0) {
             bucket_opacities.remove(0);
-            bucket_face_pieces.remove(0);
-            bucket_edge_pieces.remove(0);
+            bucket_face_masks.remove(0);
+            bucket_edge_masks.remove(0);
         }
         if bucket_opacities.is_empty() {
             // TODO: still draw background color somehow!
@@ -710,28 +703,24 @@ impl NdEuclidPuzzleRenderer {
         let mut edges_buffer_index = 0;
 
         let mut buckets: Vec<GeometryBucket> =
-            itertools::izip!(bucket_opacities, bucket_face_pieces, bucket_edge_pieces)
-                .map(|(opacity, face_pieces, outline_pieces)| {
+            itertools::izip!(bucket_opacities, bucket_face_masks, bucket_edge_masks)
+                .map(|(opacity, face_mask, edge_mask)| {
                     let triangles_buffer_start = triangles_buffer_index;
-                    for piece in face_pieces.iter() {
-                        self.write_geometry_for_piece(
-                            piece,
-                            GeometryType::Faces,
-                            draw_params.cam.prefs().show_internals,
-                            &mut triangles_buffer_index,
-                        );
-                    }
+                    self.write_geometry_for_style_mask(
+                        &face_mask,
+                        GeometryType::Faces,
+                        draw_params.cam.prefs().show_internals,
+                        &mut triangles_buffer_index,
+                    );
                     let triangles_range = triangles_buffer_start..triangles_buffer_index;
 
                     let edges_buffer_start = edges_buffer_index;
-                    for piece in outline_pieces.iter() {
-                        self.write_geometry_for_piece(
-                            piece,
-                            GeometryType::Edges,
-                            draw_params.cam.prefs().show_internals,
-                            &mut edges_buffer_index,
-                        );
-                    }
+                    self.write_geometry_for_style_mask(
+                        &edge_mask,
+                        GeometryType::Edges,
+                        draw_params.cam.prefs().show_internals,
+                        &mut edges_buffer_index,
+                    );
                     let edges_range = edges_buffer_start..edges_buffer_index;
 
                     GeometryBucket {
@@ -750,10 +739,9 @@ impl NdEuclidPuzzleRenderer {
 
         Ok(buckets)
     }
-    fn write_geometry_for_piece(
+    fn write_geometry_for_style_mask(
         &self,
-
-        piece: Piece,
+        style_mask: &StyleMask,
         geometry_type: GeometryType,
         include_internals: bool,
         dst_offset: &mut u32,
@@ -768,11 +756,13 @@ impl NdEuclidPuzzleRenderer {
         };
 
         if include_internals {
-            let index_range = geometry_type.get(self.model.piece_internals_ranges[piece]);
-            self.write_geometry(geometry_type, src, dst, &index_range, dst_offset);
+            for piece in style_mask.piece_internals.iter() {
+                let index_range = geometry_type.get(self.model.piece_internals_ranges[piece]);
+                self.write_geometry(geometry_type, src, dst, &index_range, dst_offset);
+            }
         }
 
-        for &sticker in &self.puzzle_pieces[piece] {
+        for sticker in style_mask.stickers.iter() {
             let index_range = geometry_type.get(self.model.sticker_ranges[sticker]);
             self.write_geometry(geometry_type, src, dst, &index_range, dst_offset);
         }

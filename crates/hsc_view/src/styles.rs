@@ -1,6 +1,7 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use hsc_draw::PieceStyleValues;
+use hsc_draw::{StyleMask, StyleValues};
 use hsc_prefs::{Preferences, PresetRef};
 use hypermath::FloatMinMaxIteratorExt;
 use hyperpuzzle::prelude::*;
@@ -8,7 +9,7 @@ use itertools::Itertools;
 
 /// Returns a closure that updates the given style state.
 #[macro_export]
-macro_rules! update_styles {
+macro_rules! style_update_fn {
     ($($field:ident = $value:expr),* $(,)?) => {
         (|mut styles| {
             $(styles.$field = $value;)*
@@ -17,56 +18,95 @@ macro_rules! update_styles {
     };
 }
 
-/// Style (selected, hovered, hidden, etc.) for each piece in a puzzle.
+/// Style (selected, hovered, hidden, etc.) for each style target in a puzzle.
 #[derive(Debug)]
 pub struct PuzzleStyleStates {
-    /// Number of pieces in the puzzle.
-    piece_count: usize,
-    /// Sets of pieces with the same decorations.
-    piece_sets: HashMap<PieceStyleState, PieceMask>,
+    /// Puzzle that the styles are for.
+    puzzle: Arc<Puzzle>,
+    /// Sets of style targets with the same style state.
+    style_sets: HashMap<StyleState, StyleMask>,
 
     cached_hovered_piece: Option<Piece>,
+    cached_hovered_sticker: Option<Sticker>,
     cached_blocking_pieces: (PieceMask, f32),
 }
 impl PuzzleStyleStates {
-    /// Constructs a new `PieceStyleStates` with all pieces in the default
-    /// style.
-    pub fn new(piece_count: usize) -> Self {
+    /// Constructs a new `PuzzleStyleStates` with all stickers and internals in
+    /// the default style.
+    pub fn new(puzzle: Arc<Puzzle>) -> Self {
+        let piece_count = puzzle.pieces.len();
+        let sticker_count = puzzle.stickers.len();
         Self {
-            piece_count,
-            piece_sets: HashMap::from_iter([(
-                PieceStyleState::default(),
-                PieceMask::new_full(piece_count),
+            puzzle,
+            style_sets: HashMap::from_iter([(
+                StyleState::default(),
+                StyleMask::new_full(piece_count, sticker_count),
             )]),
 
             cached_hovered_piece: None,
+            cached_hovered_sticker: None,
             cached_blocking_pieces: (PieceMask::new_empty(piece_count), 0.0),
         }
     }
 
+    /// Returns the style mask covering the stickers and internals of the given
+    /// pieces.
+    fn mask_for_pieces(&self, pieces: &PieceMask) -> StyleMask {
+        let mut stickers = StickerMask::new_empty(self.puzzle.stickers.len());
+        for piece in pieces.iter() {
+            for &sticker in &self.puzzle.pieces[piece].stickers {
+                stickers.insert(sticker);
+            }
+        }
+        StyleMask {
+            stickers,
+            piece_internals: pieces.clone(),
+        }
+    }
+
+    /// Returns the style mask covering a single sticker.
+    fn mask_for_sticker(&self, sticker: Sticker) -> StyleMask {
+        StyleMask {
+            stickers: StickerMask::from_element(self.puzzle.stickers.len(), sticker),
+            piece_internals: PieceMask::new_empty(self.puzzle.pieces.len()),
+        }
+    }
+
     pub fn set_base_styles(&mut self, pieces: &PieceMask, base: Option<PresetRef>) {
-        self.set_piece_states(pieces, update_styles!(base = base.clone()));
+        let mask = self.mask_for_pieces(pieces);
+        self.set_states(&mask, style_update_fn!(base = base.clone()));
     }
 
-    /// Returns whether all pieces have the same base style.
+    /// Returns whether all stickers and internals have the same base style.
     pub fn all_equal(&self) -> bool {
-        self.piece_sets.keys().map(|state| &state.base).all_equal()
+        self.style_sets.keys().map(|state| &state.base).all_equal()
     }
 
-    /// Modifies the states of a piece set, given their current state.
+    /// Modifies the states of a set of style targets, given their current
+    /// state.
     ///
     /// `modify_state` is expected to be a pure function.
-    pub fn set_piece_states(
+    ///
+    /// This is equivalent to the following pseudocode:
+    ///
+    /// ```ignore
+    /// for target in target_mask {
+    ///     let old_state = self.get_style_state(target);
+    ///     let new_state = modify_state(old_state);
+    ///     self.set_style_state(new_state)
+    /// }
+    /// ```
+    pub fn set_states(
         &mut self,
-        pieces: &PieceMask,
-        modify_state: impl Fn(PieceStyleState) -> PieceStyleState,
+        target_mask: &StyleMask,
+        modify_state: impl Fn(StyleState) -> StyleState,
     ) {
         // Early exit
-        if pieces.is_empty() {
+        if target_mask.is_empty() {
             return;
         }
 
-        self.set_piece_states_with_opposite(pieces, modify_state, |style| style);
+        self.set_states_with_opposite(target_mask, modify_state, |style| style);
     }
 
     /// Sets the hovered piece.
@@ -76,12 +116,37 @@ impl PuzzleStyleStates {
         }
         self.cached_hovered_piece = piece;
 
-        self.set_piece_states_with_opposite(
-            &PieceMask::from_iter(self.piece_count, piece),
-            update_styles!(hovered_piece = true),
-            update_styles!(hovered_piece = false),
+        let target = match piece {
+            Some(piece) => {
+                self.mask_for_pieces(&PieceMask::from_element(self.puzzle.pieces.len(), piece))
+            }
+            None => StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
+        };
+        self.set_states_with_opposite(
+            &target,
+            style_update_fn!(hovered_piece = true),
+            style_update_fn!(hovered_piece = false),
         );
     }
+
+    /// Sets the hovered sticker.
+    pub fn set_hovered_sticker(&mut self, sticker: Option<Sticker>) {
+        if self.cached_hovered_sticker == sticker {
+            return;
+        }
+        self.cached_hovered_sticker = sticker;
+
+        let target = match sticker {
+            Some(sticker) => self.mask_for_sticker(sticker),
+            None => StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
+        };
+        self.set_states_with_opposite(
+            &target,
+            style_update_fn!(hovered_sticker = true),
+            style_update_fn!(hovered_sticker = false),
+        );
+    }
+
     pub fn set_blocking_pieces(&mut self, pieces: PieceMask, blocking_amount: f32) {
         let new_cache_value = (pieces.clone(), blocking_amount);
         if self.cached_blocking_pieces == new_cache_value {
@@ -91,92 +156,104 @@ impl PuzzleStyleStates {
 
         // TODO: make crate-wide function for f32<->u8 conversion
         let amt = (blocking_amount * 255.0) as u8;
-        self.set_piece_states_with_opposite(
-            &pieces,
-            update_styles!(blocking_amount = amt),
-            update_styles!(blocking_amount = 0),
+        let target = self.mask_for_pieces(&pieces);
+        self.set_states_with_opposite(
+            &target,
+            style_update_fn!(blocking_amount = amt),
+            style_update_fn!(blocking_amount = 0),
         );
     }
 
-    /// Modifies the states of all pieces, given their current state, depending
-    /// on whether they are in the set.
+    /// Modifies the states of all style targets, given their current state,
+    /// depending on whether they are in the set.
     ///
     /// `modify_state_in_set` and `modify_state_not_in_set` are expected to be
     /// pure functions.
-    pub fn set_piece_states_with_opposite(
+    ///
+    /// This is equivalent to the following pseudocode:
+    ///
+    /// ```ignore
+    /// for target in self.all_targets() {
+    ///     let old_state = self.get_style_state(target);
+    ///     let new_state = if target_mask.contains(target) {
+    ///         modify_state_in_set(old_state);
+    ///     } else {
+    ///         modify_state_not_in_set(old_state);
+    ///     }
+    ///     self.set_style_state(new_state)
+    /// }
+    /// ```
+    pub fn set_states_with_opposite(
         &mut self,
-        pieces: &PieceMask,
-        modify_state_in_set: impl Fn(PieceStyleState) -> PieceStyleState,
-        modify_state_not_in_set: impl Fn(PieceStyleState) -> PieceStyleState,
+        target_mask: &StyleMask,
+        modify_state_in_set: impl Fn(StyleState) -> StyleState,
+        modify_state_not_in_set: impl Fn(StyleState) -> StyleState,
     ) {
-        debug_assert_eq!(pieces.max_len(), self.piece_count, "piece count mismatch");
+        debug_assert_eq!(
+            target_mask.stickers.max_len(),
+            self.puzzle.stickers.len(),
+            "sticker count mismatch"
+        );
+        debug_assert_eq!(
+            target_mask.piece_internals.max_len(),
+            self.puzzle.pieces.len(),
+            "piece count mismatch"
+        );
 
-        let inv_pieces = !pieces.clone();
+        let inv_target = target_mask.complement();
 
-        for (old_state, old_pieces) in std::mem::take(&mut self.piece_sets) {
+        for (old_state, old_mask) in std::mem::take(&mut self.style_sets) {
             let new_state_in_set = modify_state_in_set(old_state.clone());
             let new_state_not_in_set = modify_state_not_in_set(old_state);
             if new_state_in_set != new_state_not_in_set {
-                let pieces_in_set = old_pieces.clone() & pieces;
-                let pieces_not_in_set = old_pieces.clone() & &inv_pieces;
-                self.raw_set_piece_states(pieces_in_set, new_state_in_set);
-                self.raw_set_piece_states(pieces_not_in_set, new_state_not_in_set);
+                let mask_in_set = old_mask.clone() & target_mask;
+                let mask_not_in_set = old_mask & &inv_target;
+                self.raw_set_states(mask_in_set, new_state_in_set);
+                self.raw_set_states(mask_not_in_set, new_state_not_in_set);
             } else {
-                self.raw_set_piece_states(old_pieces, new_state_in_set);
+                self.raw_set_states(old_mask, new_state_in_set);
             }
         }
     }
 
-    fn raw_set_piece_states(&mut self, pieces: PieceMask, state: PieceStyleState) {
-        if !pieces.is_empty() {
-            match self.piece_sets.entry(state) {
+    fn raw_set_states(&mut self, mask: StyleMask, state: StyleState) {
+        if !mask.is_empty() {
+            match self.style_sets.entry(state) {
                 std::collections::hash_map::Entry::Occupied(mut e) => {
-                    *e.get_mut() |= pieces;
+                    *e.get_mut() |= &mask;
                 }
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(pieces);
+                    e.insert(mask);
                 }
             }
         }
     }
 
-    /// Returns the set of pieces that are interactable (can be hovered with the
-    /// cursor).
-    pub fn interactable_pieces(&self, prefs: &Preferences) -> PieceMask {
-        self.filter_pieces_by_style(|s| s.interactable(prefs))
+    /// Returns the set of style targets that are interactable (can be hovered
+    /// with the cursor).
+    pub fn interactable_mask(&self, prefs: &Preferences) -> StyleMask {
+        self.style_sets
+            .iter()
+            .filter(|(style_state, _)| style_state.interactable(prefs))
+            .map(|(_style_state, mask)| mask)
+            .fold(
+                StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
+                |a, b| a | b,
+            )
     }
 
-    /// Returns the set of pieces for which `filter_fn` returns `true` on their
-    /// style.
-    pub fn filter_pieces_by_style(
-        &self,
-        filter_fn: impl Fn(&PieceStyleState) -> bool,
-    ) -> PieceMask {
-        self.piece_sets
+    /// Returns the style values for each set of style targets.
+    pub fn values(&self, prefs: &Preferences, outline_scale: f32) -> Vec<(StyleValues, StyleMask)> {
+        self.style_sets
             .iter()
-            .filter(|(style_state, _piece_set)| filter_fn(style_state))
-            .map(|(_style_state, piece_set)| piece_set)
-            .fold(PieceMask::new_empty(self.piece_count), |a, b| a | b)
-    }
-
-    /// Returns the style values for each set of pieces.
-    pub fn values(
-        &self,
-        prefs: &Preferences,
-        outline_scale: f32,
-    ) -> Vec<(PieceStyleValues, PieceMask)> {
-        self.piece_sets
-            .iter()
-            .map(|(style_state, piece_set)| {
-                (style_state.values(prefs, outline_scale), piece_set.clone())
-            })
+            .map(|(style_state, mask)| (style_state.values(prefs, outline_scale), mask.clone()))
             .collect()
     }
 }
 
-/// Style state for a piece.
+/// Style state for a style target (a sticker or a piece's internals).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
-pub struct PieceStyleState {
+pub struct StyleState {
     pub base: Option<PresetRef>,
 
     pub blind: bool,
@@ -188,17 +265,18 @@ pub struct PieceStyleState {
     pub selected_sticker: bool,
     pub blocking_amount: u8,
 }
-impl PieceStyleState {
-    /// Returns whether a piece with this style state is interactable (can be
-    /// hovered with the cursor).
+impl StyleState {
+    /// Returns whether a style target with this style state is interactable
+    /// (can be hovered with the cursor).
     fn interactable(&self, prefs: &Preferences) -> bool {
         let base = prefs.base_style(&self.base).interactable;
         let ugp = self.ungripped.then_some(false);
         ugp.or(base).unwrap_or(true)
     }
 
-    /// Returns how to draw a piece with this style state.
-    fn values(&self, prefs: &Preferences, outline_scale: f32) -> PieceStyleValues {
+    /// Returns the numeric values for drawing a style target with this style
+    /// state.
+    fn values(&self, prefs: &Preferences, outline_scale: f32) -> StyleValues {
         let styles = &prefs.styles;
 
         let basic = styles.basic;
@@ -232,7 +310,7 @@ impl PieceStyleState {
         // Apply styles in order from highest priority to lowest priority. Use
         // `.is_bld_safe()` to ensure that we do not reveal information about
         // blindfolded stickers.
-        PieceStyleValues {
+        StyleValues {
             face_opacity: f32_to_u8(
                 min([
                     ugp.and_then(|s| s.face_opacity),

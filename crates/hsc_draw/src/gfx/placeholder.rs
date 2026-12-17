@@ -7,7 +7,7 @@ use itertools::Itertools;
 use smallvec::{SmallVec, smallvec};
 
 use super::DrawParams;
-use crate::{IterCyclicPairsExt, PieceStyleValues};
+use crate::{IterCyclicPairsExt, StyleMask, StyleValues};
 
 pub fn pieces() -> PerPiece<SmallVec<[Sticker; 8]>> {
     vec![smallvec![Sticker(0), Sticker(1), Sticker(2)]].into()
@@ -27,8 +27,8 @@ pub fn modify_draw_params(mut draw_params: DrawParams) -> DrawParams {
         [0xf4, 0x90, 0x0c], // line set 2
     ];
 
-    draw_params.piece_styles = vec![(
-        PieceStyleValues {
+    draw_params.styles = vec![(
+        StyleValues {
             face_opacity: 255,
             face_color: hsc_prefs::StyleColorMode::FromSticker,
             outline_opacity: 255,
@@ -36,7 +36,7 @@ pub fn modify_draw_params(mut draw_params: DrawParams) -> DrawParams {
             outline_lighting: true,
             outline_size: 18.0,
         },
-        PieceMask::new_full(1),
+        StyleMask::new_full(1, 3),
     )];
 
     draw_params.piece_transforms = PerPiece::from_iter([Matrix::ident(draw_params.ndim)]);
