@@ -133,6 +133,9 @@ pub struct NdEuclidPuzzleRenderer {
     last_draw_params: Option<DrawParams>,
     /// Most recently used piece transforms, uploaded to the GPU.
     uploaded_piece_transforms: Option<PerPiece<Matrix>>,
+    /// Most recently used color palette, uploaded to the GPU.
+    uploaded_color_palette: Option<Vec<[u8; 4]>>,
+
     /// Filter mode to use when scaling the render.
     pub filter_mode: wgpu::FilterMode,
 
@@ -160,6 +163,8 @@ impl Clone for NdEuclidPuzzleRenderer {
 
             last_draw_params: None,
             uploaded_piece_transforms: None,
+            uploaded_color_palette: None,
+
             filter_mode: wgpu::FilterMode::default(),
 
             polygon_texture_needs_clear: false,
@@ -214,6 +219,8 @@ impl NdEuclidPuzzleRenderer {
 
             last_draw_params: None,
             uploaded_piece_transforms: None,
+            uploaded_color_palette: None,
+
             filter_mode: wgpu::FilterMode::default(),
 
             polygon_texture_needs_clear: false,
@@ -557,11 +564,11 @@ impl NdEuclidPuzzleRenderer {
             }
         }
 
-        // Write color palette. TODO: only write to buffer when it changes
-        let color_palette_data = color_palette;
-        self.buffers
-            .color_palette_texture
-            .write(&color_palette_data);
+        // Write color palette, if it changed.
+        if self.uploaded_color_palette.as_ref() != Some(&color_palette) {
+            self.buffers.color_palette_texture.write(&color_palette);
+            self.uploaded_color_palette = Some(color_palette);
+        }
 
         if draw_params.styles.is_empty() {
             // If there's no pieces at all, then this is ok. But if there are
