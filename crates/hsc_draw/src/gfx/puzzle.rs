@@ -26,7 +26,7 @@ use super::bindings::WgpuPassExt;
 use super::draw_params::{GizmoGeometryCacheKey, PuzzleGeometryCacheKey};
 use super::structs::*;
 use super::{CachedTexture2d, DrawParams, GraphicsState, pipelines};
-use crate::StyleMask;
+use crate::{StyleMask, StyleValues};
 
 /// Near and far plane distance (assuming no FOV). Larger number means less
 /// clipping far from the camera, but also less Z buffer precision.
@@ -131,6 +131,9 @@ pub struct NdEuclidPuzzleRenderer {
 
     /// Most recently used draw parameters.
     last_draw_params: Option<DrawParams>,
+    /// Inputs most recently used to compute the style buffers (polygon color
+    /// IDs, outline color IDs, and outline radii).
+    last_style_inputs: Option<(Vec<[u8; 3]>, Vec<(StyleValues, StyleMask)>)>,
     /// Most recently used piece transforms, uploaded to the GPU.
     uploaded_piece_transforms: Option<PerPiece<Matrix>>,
     /// Most recently used color palette, uploaded to the GPU.
@@ -162,6 +165,7 @@ impl Clone for NdEuclidPuzzleRenderer {
             is_placeholder_model: self.is_placeholder_model,
 
             last_draw_params: None,
+            last_style_inputs: None,
             uploaded_piece_transforms: None,
             uploaded_color_palette: None,
 
@@ -218,6 +222,7 @@ impl NdEuclidPuzzleRenderer {
             gizmo_vertex_3d_positions: CachedGpuCompute::new(Arc::clone(gfx)),
 
             last_draw_params: None,
+            last_style_inputs: None,
             uploaded_piece_transforms: None,
             uploaded_color_palette: None,
 
@@ -579,86 +584,7 @@ impl NdEuclidPuzzleRenderer {
             return Ok(vec![]);
         }
 
-        let mut polygon_color_ids_data = vec![0; self.model.polygon_count];
-        let mut outline_color_ids_data = vec![0; self.model.edge_count];
-        let mut outline_radii_data = vec![0.0; self.model.edge_count];
-
-        for (style, style_mask) in &draw_params.styles {
-            let style = *style;
-
-            // Should the faces/outlines use the sticker color?
-            let face_color_mode = style.face_color;
-            let outline_color_mode = style.outline_color;
-
-            let outline_color_id_for = |sticker_color: u32| {
-                let mut id = match outline_color_mode {
-                    StyleColorMode::FromSticker => sticker_color,
-                    StyleColorMode::FixedColor { color } => color_ids[&color],
-                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-                };
-                if !style.outline_lighting {
-                    // Disable lighting by setting highest bit
-                    id |= 0x8000_0000;
-                }
-                id
-            };
-
-            for sticker in style_mask.stickers.iter() {
-                let sticker_range = self.model.sticker_ranges[sticker];
-                let sticker_color =
-                    FACES_BASE_COLOR_ID + self.puzzle_sticker_colors[sticker].0 as u32;
-
-                // Write sticker face colors.
-                let face_color_id = match face_color_mode {
-                    StyleColorMode::FromSticker => sticker_color,
-                    StyleColorMode::FixedColor { color } => color_ids[&color],
-                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-                };
-                polygon_color_ids_data[sticker_range.polygon_range()].fill(face_color_id);
-
-                // Write sticker outline colors.
-                outline_color_ids_data[sticker_range.edge_range()]
-                    .fill(outline_color_id_for(sticker_color));
-                // Write sticker outline radii.
-                outline_radii_data[sticker_range.edge_range()].fill(
-                    OUTLINE_RADIUS_SCALE_FACTOR
-                        * self.model.global_outline_scale
-                        * style.outline_size,
-                );
-            }
-
-            for piece in style_mask.piece_internals.iter() {
-                let internals_range = self.model.piece_internals_ranges[piece];
-
-                // Write internals face colors.
-                let face_color_id = match face_color_mode {
-                    StyleColorMode::FromSticker => INTERNALS_COLOR_ID,
-                    StyleColorMode::FixedColor { color } => color_ids[&color],
-                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
-                };
-                polygon_color_ids_data[internals_range.polygon_range()].fill(face_color_id);
-
-                // Write internals outline colors.
-                outline_color_ids_data[internals_range.edge_range()]
-                    .fill(outline_color_id_for(INTERNALS_COLOR_ID));
-                // Write internals outline radii.
-                outline_radii_data[internals_range.edge_range()].fill(
-                    OUTLINE_RADIUS_INTERNALS_SCALE
-                        * OUTLINE_RADIUS_SCALE_FACTOR
-                        * self.model.global_outline_scale
-                        * style.outline_size,
-                );
-            }
-        }
-
-        // Ok but now actually write that data.
-        // TODO: only write to buffer when it changes
-        self.gfx
-            .write_buffer(&self.buffers.polygon_color_ids, 0, &polygon_color_ids_data);
-        self.gfx
-            .write_buffer(&self.buffers.outline_color_ids, 0, &outline_color_ids_data);
-        self.gfx
-            .write_buffer(&self.buffers.outline_radii, 0, &outline_radii_data);
+        self.write_styles(&draw_params, &color_ids);
 
         // Make a list of unique opacity values in sorted order.
         let mut bucket_opacities: Vec<u8> = draw_params
@@ -761,6 +687,103 @@ impl NdEuclidPuzzleRenderer {
             bytemuck::cast_slice(&data),
         );
         self.uploaded_piece_transforms = Some(piece_transforms.clone());
+    }
+    /// Writes style data (colors and outline radii) to the GPU.
+    fn write_styles(
+        &mut self,
+        draw_params: &DrawParams,
+        color_ids: &HashMap<hyperpuzzle::Rgb, u32>,
+    ) {
+        if let Some((sticker_colors, styles)) = &self.last_style_inputs
+            && sticker_colors == &draw_params.sticker_colors
+            && styles == &draw_params.styles
+        {
+            return;
+        }
+
+        let mut polygon_color_ids_data = vec![0; self.model.polygon_count];
+        let mut outline_color_ids_data = vec![0; self.model.edge_count];
+        let mut outline_radii_data = vec![0.0; self.model.edge_count];
+
+        for (style, style_mask) in &draw_params.styles {
+            let style = *style;
+
+            // Should the faces/outlines use the sticker color?
+            let face_color_mode = style.face_color;
+            let outline_color_mode = style.outline_color;
+
+            let outline_color_id_for = |sticker_color: u32| {
+                let mut id = match outline_color_mode {
+                    StyleColorMode::FromSticker => sticker_color,
+                    StyleColorMode::FixedColor { color } => color_ids[&color],
+                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
+                };
+                if !style.outline_lighting {
+                    // Disable lighting by setting highest bit
+                    id |= 0x8000_0000;
+                }
+                id
+            };
+
+            for sticker in style_mask.stickers.iter() {
+                let sticker_range = self.model.sticker_ranges[sticker];
+                let sticker_color =
+                    FACES_BASE_COLOR_ID + self.puzzle_sticker_colors[sticker].0 as u32;
+
+                // Write sticker face colors.
+                let face_color_id = match face_color_mode {
+                    StyleColorMode::FromSticker => sticker_color,
+                    StyleColorMode::FixedColor { color } => color_ids[&color],
+                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
+                };
+                polygon_color_ids_data[sticker_range.polygon_range()].fill(face_color_id);
+
+                // Write sticker outline colors.
+                outline_color_ids_data[sticker_range.edge_range()]
+                    .fill(outline_color_id_for(sticker_color));
+                // Write sticker outline radii.
+                outline_radii_data[sticker_range.edge_range()].fill(
+                    OUTLINE_RADIUS_SCALE_FACTOR
+                        * self.model.global_outline_scale
+                        * style.outline_size,
+                );
+            }
+
+            for piece in style_mask.piece_internals.iter() {
+                let internals_range = self.model.piece_internals_ranges[piece];
+
+                // Write internals face colors.
+                let face_color_id = match face_color_mode {
+                    StyleColorMode::FromSticker => INTERNALS_COLOR_ID,
+                    StyleColorMode::FixedColor { color } => color_ids[&color],
+                    StyleColorMode::Rainbow => RAINBOW_COLOR_ID,
+                };
+                polygon_color_ids_data[internals_range.polygon_range()].fill(face_color_id);
+
+                // Write internals outline colors.
+                outline_color_ids_data[internals_range.edge_range()]
+                    .fill(outline_color_id_for(INTERNALS_COLOR_ID));
+                // Write internals outline radii.
+                outline_radii_data[internals_range.edge_range()].fill(
+                    OUTLINE_RADIUS_INTERNALS_SCALE
+                        * OUTLINE_RADIUS_SCALE_FACTOR
+                        * self.model.global_outline_scale
+                        * style.outline_size,
+                );
+            }
+        }
+
+        // Ok but now actually write that data.
+        self.gfx
+            .write_buffer(&self.buffers.polygon_color_ids, 0, &polygon_color_ids_data);
+        self.gfx
+            .write_buffer(&self.buffers.outline_color_ids, 0, &outline_color_ids_data);
+        self.gfx
+            .write_buffer(&self.buffers.outline_radii, 0, &outline_radii_data);
+        self.last_style_inputs = Some((
+            draw_params.sticker_colors.clone(),
+            draw_params.styles.clone(),
+        ));
     }
     fn write_geometry_for_style_mask(
         &self,
