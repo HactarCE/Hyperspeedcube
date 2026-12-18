@@ -802,6 +802,19 @@ impl<T: Default> Default for ModifiedPreset<T> {
     }
 }
 
+/// Normalizes a preset name.
+///
+/// Trims leading and trailing whitespace and replaces tabs and line breaks
+/// with spaces.
+pub fn normalize_preset_name(name: &str) -> Cow<'_, str> {
+    let trimmed = name.trim();
+    if trimmed.contains(['\t', '\n', '\r']) {
+        Cow::Owned(trimmed.replace(['\t', '\n', '\r'], " "))
+    } else {
+        Cow::Borrowed(trimmed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -941,5 +954,16 @@ mod tests {
         assert_eq!(ba1, "y");
         assert_eq!(ba2, "y");
         assert_eq!(ba3, "y");
+    }
+
+    #[test]
+    fn test_normalize_preset_name() {
+        assert!(matches!(normalize_preset_name("Foo"), Cow::Borrowed("Foo")));
+        assert_eq!(normalize_preset_name("  Foo  "), "Foo");
+        assert_eq!(
+            normalize_preset_name(" \tFoo\nBar\r\n Baz\t "),
+            "Foo Bar   Baz"
+        );
+        assert_eq!(normalize_preset_name("\t\n"), "");
     }
 }

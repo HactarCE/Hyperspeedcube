@@ -354,6 +354,7 @@ fn show_filter_presets_list_ui_contents(
                 };
 
                 popup
+                    .text_edit_normalize(hsc_prefs::normalize_preset_name)
                     .text_edit_width(PRESET_NAME_TEXT_EDIT_WIDTH)
                     .text_edit_hint(l.new_name_hint)
                     .confirm_button(&validate_sequence_rename)
@@ -578,6 +579,7 @@ fn show_preset_name(
         };
 
         popup
+            .text_edit_normalize(hsc_prefs::normalize_preset_name)
             .text_edit_width(PRESET_NAME_TEXT_EDIT_WIDTH)
             .text_edit_hint(l.new_name_hint)
             .confirm_button(&validate_preset_rename)

@@ -271,6 +271,7 @@ where
             popup
                 .below(&r.response)
                 .label(self.text.actions.rename)
+                .text_edit_normalize(hsc_prefs::normalize_preset_name)
                 .text_edit_width(PRESET_NAME_TEXT_EDIT_WIDTH)
                 .text_edit_hint(self.text.new_name_hint)
                 .confirm_button(&|new_name| {
@@ -344,6 +345,7 @@ where
             popup
                 .below(&r.response)
                 .label(self.text.actions.add)
+                .text_edit_normalize(hsc_prefs::normalize_preset_name)
                 .text_edit_width(PRESET_NAME_TEXT_EDIT_WIDTH)
                 .text_edit_hint(self.text.new_name_hint)
                 .confirm_button(&|new_name| {

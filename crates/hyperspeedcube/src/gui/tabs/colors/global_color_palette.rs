@@ -167,6 +167,7 @@ fn show_custom_colors_section(mut prefs_ui: PrefsUi<'_, GlobalColorPalette>) {
             }
             let popup_response = popup.if_open(|popup| {
                 popup
+                    .text_edit_normalize(hsc_prefs::normalize_preset_name)
                     .text_edit_width(150.0)
                     .over(ui, &label_response, egui::vec2(-1.0, -1.0)) // overwrites width if wider
                     .confirm_button(&|new_name| {

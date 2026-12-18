@@ -4,6 +4,10 @@ use hcegui::mdi::IconButton;
 
 use crate::gui::{EguiOptionValue, EguiValue};
 
+/// Function that normalizes text edit contents before validating and saving
+/// them.
+pub type TextEditNormalizer = for<'a> fn(&'a str) -> Cow<'a, str>;
+
 /// Function that returns `Ok` if the button should be enabled or `Err` if it
 /// should not be. The contained value is the hover text.
 pub type TextEditValidator<'a, 's> = &'a dyn Fn(&str) -> TextValidationResult<'s>;
@@ -33,7 +37,7 @@ pub struct TextEditPopup<'v, 's, 'p> {
     label: Option<String>,
 
     text_edit_align: Option<egui::Align2>,
-    text_edit_trim: bool,
+    text_edit_normalize: TextEditNormalizer,
     text_edit_monospace: bool,
     text_edit_width: Option<f32>,
     text_edit_hint_text: Option<String>,
@@ -64,7 +68,7 @@ impl<'v, 's, 'p> TextEditPopup<'v, 's, 'p> {
             label: None,
 
             text_edit_align: None,
-            text_edit_trim: true, // enable by default
+            text_edit_normalize: |s| Cow::Borrowed(s), // identity function
             text_edit_monospace: false,
             text_edit_width: None,
             text_edit_hint_text: None,
@@ -111,10 +115,10 @@ impl<'v, 's, 'p> TextEditPopup<'v, 's, 'p> {
         self.text_edit_align = Some(align);
         self
     }
-    /// Trims whitespace from the beginning and end of the text before
-    /// confirming. Defaults to `true`.
-    pub fn text_edit_trim(mut self, trim: bool) -> Self {
-        self.text_edit_trim = trim;
+    /// Sets a function that normalizes the text before validating and
+    /// confirming it. Defaults to the identity function.
+    pub fn text_edit_normalize(mut self, normalize: TextEditNormalizer) -> Self {
+        self.text_edit_normalize = normalize;
         self
     }
     /// Sets the font of the text editor to monospace. Defaults to `false`.
@@ -215,20 +219,19 @@ impl<'v, 's, 'p> TextEditPopup<'v, 's, 'p> {
                     crate::gui::util::focus_and_select_all(ui, r);
                 }
 
-                let s = &*self.new_name;
-                let s = if self.text_edit_trim { s.trim() } else { s };
+                let s = (self.text_edit_normalize)(&self.new_name);
 
                 if let Some(validator) = self.validate_confirm
                     && (self.auto_confirm
-                        || validated_button(ui, mdi!(ui, CHECK), validator(s), true))
+                        || validated_button(ui, mdi!(ui, CHECK), validator(&s), true))
                 {
-                    response = Some(TextEditPopupResponse::Confirm(s.to_owned()));
+                    response = Some(TextEditPopupResponse::Confirm(s.as_ref().to_owned()));
                     if !self.auto_confirm || ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                         ui.close();
                     }
                 }
                 if let Some(validator) = self.validate_delete
-                    && validated_button(ui, mdi!(ui, TRASH_CAN_OUTLINE), validator(s), false)
+                    && validated_button(ui, mdi!(ui, TRASH_CAN_OUTLINE), validator(&s), false)
                 {
                     response = Some(TextEditPopupResponse::Delete);
                     ui.close();
