@@ -103,6 +103,7 @@ pub fn verify(
 
     let scramble_twists: Vec<Move>;
     if options.verify_scramble {
+        log::info!("Verifying scramble authenticity");
         if scramble.version != hypuz_core::CURRENT_SCRAMBLE_VERSION {
             return Err(SolveVerificationError::UnsupportedScrambleVersion {
                 scramble_version: scramble.version,
@@ -214,6 +215,7 @@ pub fn verify(
 
     let mut twists_done;
     if options.verify_solution {
+        log::info!("Verifying solution");
         let mut puzzle_state = puzzle.new_solved_state();
         for twist in scramble_twists {
             if let Ok(new_state) = puzzle_state.do_twist_dyn(&twist) {
@@ -260,6 +262,7 @@ pub fn verify(
 
         #[expect(deprecated)] // old digest methods
         let completion = if options.verify_completion_timestamp {
+            log::info!("Verifying completion timestamp");
             let timestamp_result: timecheck::tsa::TsaSetResult<_> =
                 if let Some(signature) = &solve.tsa_signature_v4 {
                     timecheck::tsa::Signature::from_base64_str(signature)
@@ -311,6 +314,7 @@ pub fn verify(
         }
     };
 
+    log::info!("Done verifying");
     Ok(SolveVerification {
         puzzle_canonical_id: solve.puzzle.id.clone(),
         puzzle_version: solve.puzzle.version.clone(),
