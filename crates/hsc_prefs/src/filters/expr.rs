@@ -7,6 +7,8 @@ use hypuz_core::prelude::*;
 use itertools::{Itertools, PutBack};
 use regex::Regex;
 
+use crate::StyleMask;
+
 /// Regex matching a name, or any single symbol.
 static TOKEN_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"['@]?([a-zA-Z_βδζθλξεηκμπτφψωΓΔΘΛΞΠΣΦΨΩ][a-zA-Z0-9_βδζθλξεηκμπτφψωΓΔΘΛΞΠΣΦΨΩ]*)|.")
@@ -170,25 +172,23 @@ impl FilterExpr {
         }
     }
 
-    /// Evaluates the filter to a set of pieces.
-    pub fn eval(&self, puz: &Puzzle) -> PieceMask {
-        let len = puz.pieces.len();
-
+    /// Evaluates the filter to a set of surfaces.
+    pub fn eval(&self, puz: &Puzzle) -> StyleMask {
         match self {
-            Self::Nothing => PieceMask::new_empty(len),
-            Self::Everything => PieceMask::new_full(len),
+            Self::Nothing => StyleMask::new_empty(puz),
+            Self::Everything => StyleMask::new_full(puz),
 
             Self::And(exprs) => {
-                let mut ret = PieceMask::new_full(len);
+                let mut ret = StyleMask::new_full(puz);
                 for e in exprs {
-                    ret &= e.eval(puz);
+                    ret &= &e.eval(puz);
                 }
                 ret
             }
             Self::Or(exprs) => {
-                let mut ret = PieceMask::new_empty(len);
+                let mut ret = StyleMask::new_empty(puz);
                 for e in exprs {
-                    ret |= e.eval(puz);
+                    ret |= &e.eval(puz);
                 }
                 ret
             }
@@ -205,21 +205,21 @@ impl FilterExpr {
                         .iter()
                         .all(|&sticker| cs.contains(&puz.stickers[sticker].color))
                 });
-                PieceMask::from_iter(len, piece_iter)
+                StyleMask::from_pieces(puz, piece_iter)
             }
             Self::NoColor => {
                 let iter = puz
                     .pieces
                     .iter_filter(|p, _| puz.pieces[p].stickers.is_empty());
-                PieceMask::from_iter(len, iter)
+                StyleMask::from_pieces(puz, iter)
             }
 
             Self::Terminal(s) => {
                 if let Some(piece_type_name) = s.strip_prefix('\'') {
                     // If the piece type doesn't exist, return an empty mask.
                     match puz.piece_type_masks.get(piece_type_name) {
-                        Some(mask) => mask.clone(),
-                        None => PieceMask::new_empty(len),
+                        Some(mask) => StyleMask::from_piece_mask(puz, mask.clone()),
+                        None => StyleMask::new_empty(puz),
                     }
                 } else {
                     let color_name = s;
@@ -228,9 +228,9 @@ impl FilterExpr {
                         Some(c) => {
                             let piece_iter =
                                 puz.pieces.iter_filter(|p, _| puz.piece_has_color(p, c));
-                            PieceMask::from_iter(len, piece_iter)
+                            StyleMask::from_pieces(puz, piece_iter)
                         }
-                        None => PieceMask::new_empty(len),
+                        None => StyleMask::new_empty(puz),
                     }
                 }
             }

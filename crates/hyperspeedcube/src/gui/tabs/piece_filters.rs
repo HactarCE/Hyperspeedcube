@@ -674,7 +674,9 @@ fn show_current_filter_preset_ui_contents(
                 };
 
             for (i, rule) in rules_iter {
-                let these_pieces = rule.set.eval(&puz);
+                // TODO: this needs some other way to articulate how many
+                //       pieces/stickers/internal surfaces are selected
+                let these_pieces = rule.set.eval(&puz).piece_mask(&puz);
 
                 let affected_piece_count = (remaining_pieces.clone() & &these_pieces).len();
                 if rule.enabled {

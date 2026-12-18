@@ -36,7 +36,7 @@ pub fn modify_draw_params(mut draw_params: DrawParams) -> DrawParams {
             outline_lighting: true,
             outline_size: 18.0,
         },
-        StyleMask::new_full(1, 3),
+        StyleMask::new_full_from_counts(1, 3),
     )];
 
     draw_params.piece_transforms = PerPiece::from_iter([Matrix::ident(draw_params.ndim)]);

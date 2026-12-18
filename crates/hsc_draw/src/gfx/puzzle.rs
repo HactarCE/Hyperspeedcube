@@ -599,8 +599,10 @@ impl NdEuclidPuzzleRenderer {
         }
         // For each bucket, get the set of style targets whose faces/edges
         // are in that bucket.
-        let empty_style_mask =
-            StyleMask::new_empty(self.puzzle_pieces.len(), self.puzzle_sticker_colors.len());
+        let empty_style_mask = StyleMask::new_empty_from_counts(
+            self.puzzle_pieces.len(),
+            self.puzzle_sticker_colors.len(),
+        );
         let mut bucket_face_masks = vec![empty_style_mask; bucket_opacities.len()];
         let mut bucket_edge_masks = bucket_face_masks.clone();
         for (style, style_mask) in &draw_params.styles {

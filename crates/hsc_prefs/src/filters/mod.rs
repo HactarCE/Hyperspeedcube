@@ -14,7 +14,7 @@ mod expr;
 pub use checkboxes::*;
 pub use expr::*;
 
-use super::{PieceStyle, PresetRef, PresetTombstone, PresetsList, schema};
+use super::{PieceStyle, PresetRef, PresetTombstone, PresetsList, StyleMask, schema};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct FilterPresetName {
@@ -406,7 +406,7 @@ impl Default for FilterPieceSet {
     }
 }
 impl FilterPieceSet {
-    pub fn eval(&self, puz: &Puzzle) -> PieceMask {
+    pub fn eval(&self, puz: &Puzzle) -> StyleMask {
         match self {
             Self::Expr(expr) => expr
                 .parse::<FilterExpr>()

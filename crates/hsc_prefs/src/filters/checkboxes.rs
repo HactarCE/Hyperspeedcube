@@ -3,6 +3,7 @@ use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
 use super::expr::*;
+use crate::StyleMask;
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 #[serde(default)]
@@ -13,17 +14,17 @@ pub struct FilterCheckboxes {
     pub piece_types: PerPieceType<Option<bool>>,
 }
 impl FilterCheckboxes {
-    pub fn eval(&self, puz: &Puzzle) -> PieceMask {
-        let mut ret = PieceMask::new_full(puz.pieces.len());
+    pub fn eval(&self, puz: &Puzzle) -> StyleMask {
+        let mut pieces = PieceMask::new_full(puz.pieces.len());
 
         // Filter by piece type.
         for (piece_type, &state) in self.piece_types.iter().take(puz.piece_types.len()) {
             if let Some(wants_piece_type) = state {
                 for piece in puz.pieces.iter_keys() {
-                    if ret.contains(piece)
+                    if pieces.contains(piece)
                         && (puz.pieces[piece].piece_type == piece_type) != wants_piece_type
                     {
-                        ret.remove(piece);
+                        pieces.remove(piece);
                     }
                 }
             }
@@ -33,14 +34,14 @@ impl FilterCheckboxes {
         for (color, &state) in self.colors.iter().take(puz.colors.len()) {
             if let Some(wants_color) = state {
                 for piece in puz.pieces.iter_keys() {
-                    if ret.contains(piece) && puz.piece_has_color(piece, color) != wants_color {
-                        ret.remove(piece);
+                    if pieces.contains(piece) && puz.piece_has_color(piece, color) != wants_color {
+                        pieces.remove(piece);
                     }
                 }
             }
         }
 
-        ret
+        StyleMask::from_piece_mask(puz, pieces)
     }
 
     pub fn to_filter_expr(&self, ctx: &impl FilterCheckboxesCtx) -> FilterExpr {

@@ -4,7 +4,7 @@ use eyre::bail;
 use hsc_draw::{GraphicsState, NdEuclidCamera, image};
 use hsc_prefs::{
     AnimationPreferences, ColorScheme, FilterPreset, FilterPresetName, FilterPresetRef, FilterRule,
-    FilterSeqPreset, ModifiedPreset, Preferences, PresetRef, PuzzleFilterPreferences,
+    FilterSeqPreset, ModifiedPreset, Preferences, PresetRef, PuzzleFilterPreferences, StyleMask,
 };
 use hypermath::prelude::*;
 use hyperpuzzle::DEFAULT_COLOR_SCHEME_NAME;
@@ -149,10 +149,11 @@ impl PuzzleView {
 
     /// Updates the current piece filters.
     fn update_filters(&mut self) {
-        let all_pieces = PieceMask::new_full(self.puzzle().pieces.len());
+        let puzzle = self.puzzle();
+        let all_surfaces = StyleMask::new_full(&puzzle);
 
         let fallback_style = self.filters.fallback_style().clone();
-        self.styles.set_base_styles(&all_pieces, fallback_style);
+        self.styles.set_base_styles(&all_surfaces, fallback_style);
 
         let main_rules = self.filters.iter_enabled_rules();
         let fallback_rules = self
@@ -164,13 +165,13 @@ impl PuzzleView {
 
         // Iterate in an order such that later rules override earlier ones.
         for rule in rules.rev() {
-            let pieces = rule.set.eval(&self.puzzle());
-            self.styles.set_base_styles(&pieces, rule.style.clone());
+            let surfaces = rule.set.eval(&puzzle);
+            self.styles.set_base_styles(&surfaces, rule.style.clone());
         }
 
         for rule in self.filters.iter_enabled_rules().rev() {
-            let pieces = rule.set.eval(&self.puzzle());
-            self.styles.set_base_styles(&pieces, rule.style.clone());
+            let surfaces = rule.set.eval(&puzzle);
+            self.styles.set_base_styles(&surfaces, rule.style.clone());
         }
 
         if !self.styles.all_equal() {

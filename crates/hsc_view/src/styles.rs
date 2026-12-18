@@ -35,13 +35,10 @@ impl PuzzleStyleStates {
     /// the default style.
     pub fn new(puzzle: Arc<Puzzle>) -> Self {
         let piece_count = puzzle.pieces.len();
-        let sticker_count = puzzle.stickers.len();
+        let full_style_mask = StyleMask::new_full(&puzzle);
         Self {
             puzzle,
-            style_sets: HashMap::from_iter([(
-                StyleState::default(),
-                StyleMask::new_full(piece_count, sticker_count),
-            )]),
+            style_sets: HashMap::from_iter([(StyleState::default(), full_style_mask)]),
 
             cached_hovered_piece: None,
             cached_hovered_sticker: None,
@@ -72,9 +69,8 @@ impl PuzzleStyleStates {
         }
     }
 
-    pub fn set_base_styles(&mut self, pieces: &PieceMask, base: Option<PresetRef>) {
-        let mask = self.mask_for_pieces(pieces);
-        self.set_states(&mask, style_update_fn!(base = base.clone()));
+    pub fn set_base_styles(&mut self, mask: &StyleMask, base: Option<PresetRef>) {
+        self.set_states(mask, style_update_fn!(base = base.clone()));
     }
 
     /// Returns whether all stickers and internals have the same base style.
@@ -117,10 +113,8 @@ impl PuzzleStyleStates {
         self.cached_hovered_piece = piece;
 
         let target = match piece {
-            Some(piece) => {
-                self.mask_for_pieces(&PieceMask::from_element(self.puzzle.pieces.len(), piece))
-            }
-            None => StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
+            Some(piece) => StyleMask::from_pieces(&self.puzzle, [piece]),
+            None => StyleMask::new_empty(&self.puzzle),
         };
         self.set_states_with_opposite(
             &target,
@@ -138,7 +132,7 @@ impl PuzzleStyleStates {
 
         let target = match sticker {
             Some(sticker) => self.mask_for_sticker(sticker),
-            None => StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
+            None => StyleMask::new_empty(&self.puzzle),
         };
         self.set_states_with_opposite(
             &target,
@@ -235,10 +229,7 @@ impl PuzzleStyleStates {
             .iter()
             .filter(|(style_state, _)| style_state.interactable(prefs))
             .map(|(_style_state, mask)| mask)
-            .fold(
-                StyleMask::new_empty(self.puzzle.pieces.len(), self.puzzle.stickers.len()),
-                |a, b| a | b,
-            )
+            .fold(StyleMask::new_empty(&self.puzzle), |a, b| a | b)
     }
 
     /// Returns the style values for each set of style targets.

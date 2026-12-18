@@ -1,6 +1,6 @@
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign};
 
-use hypuz_core::{PieceMask, Rgb, StickerMask};
+use hypuz_core::{Piece, PieceMask, Puzzle, Rgb, StickerMask};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
@@ -120,17 +120,45 @@ pub struct StyleMask {
 
 impl StyleMask {
     /// Constructs an empty mask.
-    pub fn new_empty(piece_count: usize, sticker_count: usize) -> Self {
+    pub fn new_empty(puz: &Puzzle) -> Self {
+        Self::new_empty_from_counts(puz.pieces.len(), puz.stickers.len())
+    }
+    /// Constructs a mask containing all style targets.
+    pub fn new_full(puz: &Puzzle) -> Self {
+        Self::new_full_from_counts(puz.pieces.len(), puz.stickers.len())
+    }
+    /// Constructs an empty mask, given the number of pieces and stickers in a
+    /// puzzle.
+    pub fn new_empty_from_counts(piece_count: usize, sticker_count: usize) -> Self {
         Self {
             stickers: StickerMask::new_empty(sticker_count),
             piece_internals: PieceMask::new_empty(piece_count),
         }
     }
-    /// Constructs a mask containing all style targets.
-    pub fn new_full(piece_count: usize, sticker_count: usize) -> Self {
+    /// Constructs a mask containing all style targets, given the number of
+    /// pieces and stickers in a puzzle.
+    pub fn new_full_from_counts(piece_count: usize, sticker_count: usize) -> Self {
         Self {
             stickers: StickerMask::new_full(sticker_count),
             piece_internals: PieceMask::new_full(piece_count),
+        }
+    }
+    /// Constructs a mask containing all surfaces of the given pieces.
+    pub fn from_pieces(puz: &Puzzle, pieces: impl IntoIterator<Item = Piece>) -> Self {
+        Self::from_piece_mask(puz, PieceMask::from_iter(puz.pieces.len(), pieces))
+    }
+    /// Constructs a mask containing all surfaces of the given pieces.
+    pub fn from_piece_mask(puz: &Puzzle, pieces: PieceMask) -> Self {
+        let mut stickers = StickerMask::new_empty(puz.stickers.len());
+        for piece in &pieces {
+            for &sticker in &puz.pieces[piece].stickers {
+                stickers.insert(sticker);
+            }
+        }
+
+        Self {
+            stickers,
+            piece_internals: pieces,
         }
     }
     /// Returns whether the mask is empty.
@@ -146,7 +174,7 @@ impl StyleMask {
         }
     }
     /// Returns the set of pieces with at least one selected surface.
-    pub fn piece_mask(&self, puz: &hypuz_core::Puzzle) -> PieceMask {
+    pub fn piece_mask(&self, puz: &Puzzle) -> PieceMask {
         let mut pieces = self.piece_internals.clone();
         for sticker in self.stickers.iter() {
             pieces.insert(puz.stickers[sticker].piece);
