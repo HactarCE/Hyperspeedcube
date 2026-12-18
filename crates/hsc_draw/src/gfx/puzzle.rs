@@ -50,8 +50,6 @@ const FACES_BASE_COLOR_ID: u32 = 3;
 /// How much to scale outline radius values compared to size of one 3D unit.
 const OUTLINE_RADIUS_SCALE_FACTOR: f32 = 0.025;
 /// Factor by which to scale internals outlines.
-///
-/// TODO: instead of this, move each outline slightly inward toward its polygon
 const OUTLINE_RADIUS_INTERNALS_SCALE: f32 = 0.95;
 
 // Increment buffer IDs so each buffer has a different label in graphics
@@ -620,7 +618,6 @@ impl NdEuclidPuzzleRenderer {
             bucket_edge_masks.remove(0);
         }
         if bucket_opacities.is_empty() {
-            // TODO: still draw background color somehow!
             return Ok(vec![]);
         }
 

@@ -6,7 +6,7 @@ pub use hsc_prefs::StyleMask;
 #[derive(Debug, Default, Copy, Clone, PartialEq)]
 pub struct StyleValues {
     /// Sticker face opacity.
-    pub face_opacity: u8, // TODO: linear or gamma??
+    pub face_opacity: u8,
     /// Sticker face color.
     pub face_color: StyleColorMode,
 

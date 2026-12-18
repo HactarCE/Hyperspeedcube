@@ -840,7 +840,7 @@ fn get_polygon_pixel(screen_space: vec2<f32>, tex_coords: vec2<i32>) -> PolygonP
 
     let tex_value: vec2<u32> = textureLoad(polygons_texture, tex_coords, 0).rg;
     let color_id = tex_value.r;
-    if color_id == COLOR_BACKGROUND { // TODO: is this special case beneficial?
+    if color_id == COLOR_BACKGROUND {
         out.plane.v = vec4(0.0, 0.0, 1.0, draw_params.pre.f);
         out.color = get_color(COLOR_BACKGROUND, 1.0, screen_space);
         out.point = vec3(screen_space * z_divisor(draw_params.pre.f), draw_params.pre.f);
