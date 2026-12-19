@@ -1,14 +1,15 @@
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, PartialEq, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = child)]
 pub struct ImageGeneratorPreferences {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub dir: Option<PathBuf>,
+    #[kdl(default)]
     pub filename: String,
 
+    #[kdl(default)]
     pub width: u32,
+    #[kdl(default)]
     pub height: u32,
 }

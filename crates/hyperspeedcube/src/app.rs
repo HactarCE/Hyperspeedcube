@@ -34,7 +34,7 @@ pub struct App {
 
 impl App {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>, _initial_file: Option<PathBuf>) -> Self {
-        let prefs = Preferences::load(None);
+        let prefs = Preferences::load();
         let stats = hsc_stats::load();
         let leaderboards = LeaderboardsClientState::load();
 

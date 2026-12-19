@@ -22,10 +22,9 @@ pub const MAGIC_STRING: &str = "HyperspeedcubeStats";
 /// changes are made to the statistics file format.
 pub const STATS_FILE_VERSION: i128 = 2;
 
-/// Deserializes a statistics file from a KDL document.
-pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<StatsDb, Error> {
-    hsc_log::util::remove_expected_version_number_if_present(&mut doc, STATS_FILE_VERSION)?;
-
+/// Deserializes a statistics file from a KDL document without the magic string
+/// or version node.
+pub fn deserialize(doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<StatsDb, Error> {
     Ok(StatsDb::from_kdl_doc(&doc, hyperkdl::DeserCtx::new(warnings)).unwrap_or_default())
 }
 
@@ -39,7 +38,7 @@ pub struct StatsDb {
     #[kdl(optional, proxy = hyperkdl::SingleArgument<hsc_log::KdlProxy>)]
     pub last_modified: Option<Timestamp>,
     /// Puzzle PBs, indexed by catalog ID string.
-    #[kdl(proxy = hyperkdl::ChildrenMap)]
+    #[kdl(proxy = hyperkdl::ChildrenMap<_>)]
     pub puzzles: BTreeMap<String, PuzzlePBs>,
 }
 impl StatsDb {

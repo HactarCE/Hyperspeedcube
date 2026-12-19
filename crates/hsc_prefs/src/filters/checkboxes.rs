@@ -1,18 +1,23 @@
 use hypuz_core::prelude::*;
 use itertools::Itertools;
-use serde::{Deserialize, Serialize};
 
-use super::expr::*;
-use crate::StyleMask;
+use super::{FilterExpr, StyleMask};
 
-#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
-#[serde(default)]
+/// Checkbox-based representation for a filter expression.
+///
+/// There is a 3-state checkbox for each color ("must have" vs. "must not have"
+/// vs. "don't care") and a 2-state checkbox for each piece type (include vs.
+/// exclude).
+///
+/// Not all filter expressions can be represented using checkboxes, but all
+/// checkbox configurations can be losslessly converted to/from text-based
+/// filter expressions.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct FilterCheckboxes {
-    #[serde(with = "hypuz_util::serde_impl::tivec_opt_bool")]
     pub colors: PerColor<Option<bool>>,
-    #[serde(with = "hypuz_util::serde_impl::tivec_opt_bool")]
     pub piece_types: PerPieceType<Option<bool>>,
 }
+
 impl FilterCheckboxes {
     pub fn eval(&self, puz: &Puzzle) -> StyleMask {
         let mut pieces = PieceMask::new_full(puz.pieces.len());
@@ -280,14 +285,23 @@ impl FilterCheckboxes {
     }
 }
 
+/// Context needed to evaluate filter checkboxes to a style mask or convert
+/// between checkboxes and text-based filter expressions.
 pub trait FilterCheckboxesCtx {
+    /// Returns the name of a color.
     fn color_name(&self, id: Color) -> &str;
+    /// Returns the number of colors.
     fn color_count(&self) -> usize;
+    /// Returns the piece type hierarchy.
     fn piece_type_hierarchy(&self) -> &PieceTypeHierarchy;
 
+    /// Returns a [`FilterExpr`] representing all the stickers of a single
+    /// color.
     fn color_expr(&self, id: Color) -> FilterExpr {
         FilterExpr::Color(self.color_name(id).to_string())
     }
+    /// Returns a [`FilterExpr`] representing all the surfaces of all the pieces
+    /// of a single piece type or subtree in the piece type hierarchy.
     fn piece_type_expr(&self, name: &str) -> FilterExpr {
         FilterExpr::PieceType(name.to_string())
     }

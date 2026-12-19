@@ -22,8 +22,8 @@ fn spawn_save_thread() -> (
     let join_handle = std::thread::spawn(move || {
         for command in rx {
             match command {
-                PrefsSaveCommand::Save(prefs) => {
-                    let result = platform::save(&prefs);
+                PrefsSaveCommand::Save(prefs_string) => {
+                    let result = platform::save(&prefs_string);
                     match result {
                         Ok(()) => log::debug!("Saved preferences"),
                         Err(e) => log::error!("Error saving preferences: {e}"),
@@ -39,6 +39,6 @@ fn spawn_save_thread() -> (
 
 #[derive(Debug)]
 pub(crate) enum PrefsSaveCommand {
-    Save(crate::schema::AnyVersion),
+    Save(String),
     Quit,
 }

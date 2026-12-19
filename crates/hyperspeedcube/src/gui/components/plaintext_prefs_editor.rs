@@ -1,7 +1,8 @@
 use std::marker::PhantomData;
 
+use eyre::{OptionExt, Result, bail};
 use hcegui::mdi::IconButton;
-use serde::{Deserialize, Serialize};
+use itertools::Itertools;
 
 use crate::L;
 use crate::gui::EguiValue;
@@ -13,16 +14,16 @@ struct PlaintextYamlEditorState {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub struct PlaintextYamlEditor<T> {
+pub struct PlaintextPrefsEditor<T> {
     pub id: egui::Id,
     // state: EguiValue<PlaintextYamlEditorState>,
     _marker: PhantomData<T>,
 }
-impl<T> PlaintextYamlEditor<T>
+impl<T> PlaintextPrefsEditor<T>
 where
-    T: Serialize + for<'de> Deserialize<'de> + Clone,
+    T: hyperkdl::DocSchema,
 {
-    pub fn new(ui: &mut egui::Ui, id: egui::Id) -> PlaintextYamlEditor<T> {
+    pub fn new(ui: &mut egui::Ui, id: egui::Id) -> PlaintextPrefsEditor<T> {
         Self {
             id,
             _marker: PhantomData,
@@ -36,8 +37,11 @@ where
         self.set_state(
             ui,
             Some(PlaintextYamlEditorState {
-                contents: serde_norway::to_string(value)
-                    .unwrap_or_else(|e| format!("serialization error: {e}")),
+                contents: {
+                    let mut node = value.to_kdl_doc();
+                    node.autoformat();
+                    node.to_string()
+                },
             }),
         );
     }
@@ -105,8 +109,15 @@ where
         })
     }
 
-    pub fn deserialize(&self, ui: &egui::Ui) -> Option<serde_norway::Result<T>> {
-        self.state(ui)
-            .map(|state| serde_norway::from_str(&state.contents))
+    pub fn deserialize(&self, ui: &egui::Ui) -> Option<Result<T>> {
+        self.state(ui).map(|state| {
+            let doc = hyperkdl::kdl::KdlDocument::parse(&state.contents)?;
+            let mut warnings = vec![];
+            let ret = T::from_kdl_doc(&doc, hyperkdl::DeserCtx::new(&mut warnings));
+            if !warnings.is_empty() {
+                bail!("{}", warnings.iter().join("\n"));
+            }
+            ret.ok_or_eyre("error deserializing")
+        })
     }
 }

@@ -438,7 +438,7 @@ impl PuzzleWidget {
 
         let color_map = view.temp_colors.as_ref().unwrap_or(&view.colors.value);
         let mut sticker_colors = vec![[0; 3]; puzzle.colors.len()];
-        for (name, palette_color) in color_map {
+        for (name, palette_color) in &color_map.0 {
             // IIFE to mimic try_block
             (|| {
                 let id = puzzle.colors.names.lookup(name)?;

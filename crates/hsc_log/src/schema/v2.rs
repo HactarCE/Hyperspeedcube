@@ -9,11 +9,10 @@ use crate::Error;
 /// Log file version.
 pub const LOG_FILE_VERSION: i128 = 2;
 
-/// Deserializes a log file from a string and updates it to the latest schema.
-pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
-    crate::util::remove_expected_version_number_if_present(&mut doc, LOG_FILE_VERSION)?;
-
+/// Deserializes a preferences file from a KDL document without the magic string
+/// or version node.
+pub fn deserialize(doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
     let log_file = super::v3::deserialize(doc, warnings)?;
-
+    // Catalog ID syntax will be automatically by the puzzle simulation.
     Ok(log_file)
 }

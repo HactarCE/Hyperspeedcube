@@ -102,17 +102,15 @@ tinyset = { version = "0.5.1" }
 # Serialization and filesystem
 base64 = { version = "0.22.1" }
 comrak = { version = "0.52.0", default-features = false }
-config = { version = "0.15.19", features = ["preserve_order"] }
 directories = { version = "6.0.0" }
 hex = { version = "0.4.3" }
 hex-literal = { version = "1.1.0" }
 image = { version = "0.25.9" }
 include_dir = { version = "0.7.4" }
 kdl = { version = "6.5.0" }
-miette = { version = "7.5.0" }                                  # must match kdl
+miette = { version = "7.5.0" }                            # must match kdl
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = { version = "1.0.148" }
-serde_norway = { version = "0.9.42" }
 strum = { version = "0.28.0", features = ["derive"] }
 tempfile = { version = "3.26.0" }
 walkdir = { version = "2.4.0" }

@@ -11,21 +11,17 @@ pub enum PrefsError {
     NoSavedPreferences,
 }
 
-pub fn user_config_source() -> Result<impl config::Source, PrefsError> {
-    Ok(config::File::from_str(
-        &local_storage()?
-            .get_item(PREFS_KEY)
-            .ok()
-            .flatten()
-            .ok_or(PrefsError::NoSavedPreferences)?,
-        super::PREFS_FILE_FORMAT,
-    ))
+pub fn user_config_source() -> Result<String, PrefsError> {
+    local_storage()?
+        .get_item(PREFS_KEY)
+        .ok()
+        .flatten()
+        .ok_or(PrefsError::NoSavedPreferences)
 }
 
-pub fn save(prefs_data: &impl Serialize) -> Result<()> {
-    let prefs_string = serde_yaml::to_string(prefs_data).map_err(|e| eyre!(e))?;
+pub fn save(prefs_string: &str) -> Result<()> {
     local_storage()?
-        .set_item(PREFS_KEY, &prefs_string)
+        .set_item(PREFS_KEY, prefs_string)
         .map_err(|e| eyre!(format!("{e:?}")))
 }
 

@@ -1,7 +1,7 @@
 use egui::Widget;
 use float_ord::FloatOrd;
 use hcegui::dnd::Dnd;
-use hsc_prefs::{DEFAULT_PREFS, GlobalColorPalette, PrefsConvert};
+use hsc_prefs::{DEFAULT_PREFS, GlobalColorPalette};
 use itertools::Itertools;
 use rand::RngExt;
 use strum::{EnumIter, IntoEnumIterator};
@@ -10,18 +10,18 @@ use crate::L;
 use crate::app::App;
 use crate::gui::EguiValue;
 use crate::gui::components::{
-    HelpHoverWidget, PlaintextYamlEditor, PrefsUi, TextEditPopup, TextEditPopupResponse,
+    HelpHoverWidget, PlaintextPrefsEditor, PrefsUi, TextEditPopup, TextEditPopupResponse,
     TextValidationResult,
 };
 use crate::gui::ext::{DndReorderExt, ResponseExt};
 
 pub fn show(ui: &mut egui::Ui, id: egui::Id, app: &mut App) {
-    let yaml = PlaintextYamlEditor::new(ui, id);
+    let yaml = PlaintextPrefsEditor::new(ui, id);
 
     ui.group(|ui| {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                yaml.show_edit_as_plaintext_button(ui, &app.prefs.color_palette.to_serde());
+                yaml.show_edit_as_plaintext_button(ui, &app.prefs.color_palette);
                 HelpHoverWidget::show(ui, L.help.global_color_palette);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.strong(L.colors.global_palette);
@@ -42,7 +42,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, app: &mut App) {
                         {
                             // Update value from YAML editor.
                             if let Some(Ok(deserialized)) = yaml.deserialize(ui) {
-                                app.prefs.color_palette.reload_from_serde(&(), deserialized);
+                                app.prefs.color_palette.reload(deserialized);
                                 app.prefs.needs_save = true;
                             }
                         }

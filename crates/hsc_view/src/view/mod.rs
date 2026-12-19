@@ -250,7 +250,7 @@ impl PuzzleView {
         color: hyperpuzzle::Color,
         prefs: &Preferences,
     ) -> Option<hyperpuzzle::Rgb> {
-        let color_assignment = self.colors.value.get_index(color.0 as usize)?.1;
+        let color_assignment = self.colors.value.0.get_index(color.0 as usize)?.1;
         prefs.color_palette.get(color_assignment)
     }
 

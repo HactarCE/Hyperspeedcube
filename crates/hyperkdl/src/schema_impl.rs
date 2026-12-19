@@ -2,6 +2,19 @@ use kdl::{KdlEntry, KdlNode, KdlValue};
 
 use super::*;
 
+impl DocSchema for () {
+    fn from_kdl_doc(doc: &kdl::KdlDocument, mut ctx: DeserCtx<'_>) -> Option<Self> {
+        if !doc.nodes().is_empty() {
+            ctx.warn_unused_children(doc.span());
+        }
+        Some(())
+    }
+
+    fn to_kdl_doc(&self) -> kdl::KdlDocument {
+        kdl::KdlDocument::new()
+    }
+}
+
 impl<T: ValueSchema> ValueSchema for Option<T> {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {
         if value.is_null() {

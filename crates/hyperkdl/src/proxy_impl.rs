@@ -101,10 +101,51 @@ impl<T: ToString + FromStr> ValueSchemaProxy<T> for StringProxy {
     }
 }
 
+/// Proxy that serializes/deserializes a `Vec` from arguments.
+pub struct ArgList<VP = TrivialProxy>(PhantomData<VP>);
+impl<V, VP> NodeContentsSchemaProxy<Vec<V>> for ArgList<VP>
+where
+    VP: ValueSchemaProxy<V>,
+{
+    fn proxy_from_kdl_node_contents(node: &KdlNode, mut ctx: DeserCtx<'_>) -> Option<Vec<V>> {
+        let mut ret = vec![];
+
+        let mut arg_index = 0;
+        for entry in node.entries() {
+            match entry.name() {
+                Some(_) => ctx.warn_unused_entry(&mut arg_index, entry),
+                None => {
+                    ret.extend(VP::proxy_from_kdl_entry(
+                        entry,
+                        ctx.with(KeyPathElem::Argument(arg_index)),
+                    ));
+                    arg_index += 1;
+                }
+            }
+        }
+
+        if let Some(children) = node.children() {
+            ctx.warn_unused_children(children.span());
+        }
+
+        Some(ret)
+    }
+
+    fn proxy_to_kdl_node_with_name(value: &Vec<V>, node_name: &str) -> KdlNode {
+        let mut node = KdlNode::new(node_name);
+
+        for elem in value {
+            node.push(VP::proxy_to_kdl_value(elem));
+        }
+
+        node
+    }
+}
+
 /// Proxy that serializes/deserializes a `Vec` or other list-like structure from
 /// child nodes.
-pub struct ChildrenList<VP = TrivialProxy>(PhantomData<VP>);
-impl<V, VP, T> DocSchemaProxy<T> for ChildrenList<VP>
+pub struct ChildrenList<T, VP = TrivialProxy>(PhantomData<(T, VP)>);
+impl<V, VP, T> DocSchemaProxy<T> for ChildrenList<T, VP>
 where
     VP: NodeSchemaProxy<V>,
     T: FromIterator<V>,
@@ -126,7 +167,7 @@ where
         doc_from_nodes(value.into_iter().map(VP::proxy_to_kdl_node))
     }
 }
-impl<V, VP, T> NodeContentsSchemaProxy<T> for ChildrenList<VP>
+impl<V, VP, T> NodeContentsSchemaProxy<T> for ChildrenList<T, VP>
 where
     VP: NodeSchemaProxy<V>,
     T: FromIterator<V>,
@@ -145,8 +186,8 @@ where
 
 /// Proxy that serializes/deserializes a `HashMap`, `BTreeMap`, or other
 /// map-like structure from child nodes.
-pub struct ChildrenMap<VP = TrivialProxy>(PhantomData<VP>);
-impl<K, V, VP, T> DocSchemaProxy<T> for ChildrenMap<VP>
+pub struct ChildrenMap<T, VP = TrivialProxy>(PhantomData<(T, VP)>);
+impl<K, V, VP, T> DocSchemaProxy<T> for ChildrenMap<T, VP>
 where
     for<'a> K: From<&'a str>,
     K: ToString,
@@ -176,7 +217,7 @@ where
         )
     }
 }
-impl<K, V, VP, T> NodeContentsSchemaProxy<T> for ChildrenMap<VP>
+impl<K, V, VP, T> NodeContentsSchemaProxy<T> for ChildrenMap<T, VP>
 where
     for<'a> K: From<&'a str>,
     K: ToString,

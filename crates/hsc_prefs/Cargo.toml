@@ -17,22 +17,23 @@ workspace = true
 
 [dependencies]
 hsc_paths.workspace = true
-hypuz_core = { workspace = true, features = ["ecolor"] }
+hyperkdl_derive.workspace = true
+hyperkdl.workspace = true
+hypuz_core = { workspace = true, features = ["ecolor", "hyperkdl"] }
 hypuz_util = { workspace = true, features = ["serde"] }
 
-bitvec.workspace = true
 chumsky.workspace = true
 colorous.workspace = true
-config.workspace = true
 eyre.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 itertools.workspace = true
+kdl.workspace = true
 key-names.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-serde_norway.workspace = true
+serde.workspace = true
 strum.workspace = true
+thiserror.workspace = true
 winit.workspace = true

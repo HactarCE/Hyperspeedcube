@@ -48,13 +48,13 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
+use std::str::FromStr;
 use std::sync::Arc;
 
+use hyperkdl::ValueSchema;
 use indexmap::IndexMap;
 use itertools::Itertools;
 use parking_lot::Mutex;
-
-use super::schema;
 
 pub const MODIFIED_SUFFIX: &str = " (modified)";
 
@@ -212,6 +212,66 @@ pub struct PresetsList<T: PresetData> {
     /// preset with this name.
     tombstones: Mutex<HashMap<String, PresetTombstone<T>>>,
 }
+impl<T: hyperkdl::NodeContentsSchema + PresetData> hyperkdl::NodeContentsSchema for PresetsList<T> {
+    fn from_kdl_node_contents(
+        node: &kdl::KdlNode,
+        mut ctx: hyperkdl::DeserCtx<'_>,
+    ) -> Option<Self> {
+        let mut last_loaded = None;
+        let mut arg_index = 0;
+        for entry in node.entries() {
+            if last_loaded.is_none()
+                && let Some(key) = entry.name()
+                && key.value() == "last_loaded"
+            {
+                last_loaded =
+                    String::from_kdl_entry(entry, ctx.with(hyperkdl::KeyPathElem::Property(key)));
+            } else {
+                ctx.warn_unused_entry(&mut arg_index, entry);
+            }
+        }
+
+        let user = match node.children() {
+            Some(children) => children
+                .nodes()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, child)| {
+                    let name = child.name().value().to_owned();
+                    let value = T::from_kdl_node_contents(
+                        child,
+                        ctx.with(hyperkdl::KeyPathElem::Child(i)),
+                    )?;
+                    Some((name.clone(), Preset::new(name, value)))
+                })
+                .collect(),
+            None => IndexMap::new(),
+        };
+
+        Some(Self {
+            last_loaded: last_loaded.unwrap_or_default(),
+            user,
+            ..Default::default()
+        })
+    }
+
+    fn to_kdl_node_with_name(&self, node_name: &str) -> kdl::KdlNode {
+        let mut node = kdl::KdlNode::new(node_name);
+
+        if !self.last_loaded.is_empty() {
+            node.push(("last_loaded", self.last_loaded.clone()));
+        }
+
+        let mut children = kdl::KdlDocument::new();
+        children.nodes_mut().extend(
+            self.user_presets()
+                .map(|p| p.value.to_kdl_node_with_name(&p.name)),
+        );
+        node.set_children(children);
+
+        node
+    }
+}
 impl<T: PresetData> Default for PresetsList<T> {
     fn default() -> Self {
         Self {
@@ -234,55 +294,7 @@ impl<T: PresetData> PartialEq for PresetsList<T> {
     }
 }
 impl<T: PresetData + Eq> Eq for PresetsList<T> {}
-impl<T: PresetData + schema::PrefsConvert + Default> schema::PrefsConvert for PresetsList<T>
-where
-    T::SerdeFormat: Default,
-{
-    type DeserContext = T::DeserContext;
-    type SerdeFormat = schema::latest::PresetsList<T::SerdeFormat>;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        schema::latest::PresetsList {
-            last_loaded: self.last_loaded.clone(),
-            presets: self.to_serde_map(),
-        }
-    }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::PresetsList {
-            last_loaded,
-            presets,
-        } = value;
-
-        self.last_loaded = last_loaded;
-        self.reload_from_serde_map(ctx, presets);
-    }
-}
-impl<T: PresetData + schema::PrefsConvert> PresetsList<T> {
-    pub(crate) fn to_serde_map(&self) -> IndexMap<String, T::SerdeFormat> {
-        self.user
-            .iter()
-            .map(|(name, preset)| (name.clone(), preset.value.to_serde()))
-            .collect()
-    }
-    pub(crate) fn from_serde_map(
-        ctx: &T::DeserContext,
-        map: IndexMap<String, T::SerdeFormat>,
-    ) -> Self {
-        let mut ret = Self::default();
-        ret.reload_from_serde_map(ctx, map);
-        ret
-    }
-    pub(crate) fn reload_from_serde_map(
-        &mut self,
-        ctx: &T::DeserContext,
-        map: IndexMap<String, T::SerdeFormat>,
-    ) {
-        self.reload_from_presets_map(
-            map.into_iter()
-                .map(|(name, value)| (name, T::from_serde(ctx, value))),
-        );
-    }
-
+impl<T: PresetData> PresetsList<T> {
     /// Returns whether the color system preferences contains the defaults and
     /// so does not need to be saved.
     pub(crate) fn is_default(&self) -> bool {
@@ -296,17 +308,14 @@ impl<T: PresetData + schema::PrefsConvert> PresetsList<T> {
 
         (last_loaded.is_empty() || last_loaded == default) && self.user_presets_eq_builtin_presets()
     }
-}
-impl<T: PresetData> PresetsList<T> {
-    pub(super) fn reload_from_presets_map(&mut self, map: impl IntoIterator<Item = (String, T)>) {
+
+    pub(super) fn reload_user_presets(&mut self, new_presets: PresetsList<T>) {
         // Remove all presets. Dead references are saved.
         self.remove_all();
 
         // Add presets back. Dead references are restored.
-        for (k, v) in map {
-            // `T::from_serde()` could be insufficient to track references if
-            // things can reference `T` itself.
-            self.save_preset(k, v);
+        for (k, v) in new_presets.user {
+            self.save_preset(k, v.value);
         }
     }
 
@@ -355,29 +364,31 @@ impl<T: PresetData> PresetsList<T> {
         self.prune_dead_refs();
 
         self.default = default;
+        if !self.contains_key(&self.last_loaded) {
+            self.last_loaded = self.default.clone();
+        }
     }
 
     /// Sets the built-in presets list and default preset from the given default
     /// preferences.
-    pub(super) fn set_builtin_presets_from_default_prefs(
-        &mut self,
-        ctx: &T::DeserContext,
-        defaults: &schema::latest::PresetsList<T::SerdeFormat>,
-    ) where
-        T: Clone + schema::PrefsConvert,
-        T::SerdeFormat: Default + Clone,
+    pub(super) fn set_builtin_presets_from_default_prefs(&mut self, kdl_path: &str)
+    where
+        T: Clone + hyperkdl::NodeContentsSchema,
     {
-        let builtin_presets = defaults
-            .presets
-            .iter()
-            .map(|(k, v)| (k.clone(), schema::PrefsConvert::from_serde(ctx, v.clone())))
-            .collect();
+        let defaults = crate::default_prefs::<Self>(kdl_path);
 
         let default = if defaults.last_loaded.is_empty() {
-            defaults.presets.keys().next().cloned().unwrap_or_default()
+            defaults.user.keys().next().cloned().unwrap_or_default()
         } else {
             defaults.last_loaded.clone()
         };
+
+        // "User presets" in default prefs become "builtin presets" for the end user
+        let builtin_presets = defaults
+            .user
+            .into_iter()
+            .map(|(name, preset)| (name, preset.value))
+            .collect();
 
         self.set_builtin_presets(builtin_presets, default);
     }
@@ -428,6 +439,7 @@ impl<T: PresetData> PresetsList<T> {
                 drop(tombstones_ref); // deadlock happens if we don't do this
                 let new_ref = PresetRef {
                     name: Arc::new(Mutex::new(name.to_owned())),
+                    is_unlinked: false,
                 };
                 let mut new_tombstone = PresetTombstone::default();
                 new_tombstone.dead_refs.push(new_ref.clone());
@@ -461,6 +473,15 @@ impl<T: PresetData> PresetsList<T> {
     /// Iterates over mutable references to saved user presets.
     pub fn user_presets_mut(&mut self) -> impl Iterator<Item = &mut Preset<T>> {
         self.user.values_mut()
+    }
+
+    /// Returns an iterator over mutable references to all presets, including
+    /// built-in and user presets.
+    pub(crate) fn iter_all_values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        std::iter::chain(
+            self.builtin.values_mut(),
+            self.user.values_mut().map(|p| &mut p.value),
+        )
     }
 
     /// Returns the set of names with existing presets.
@@ -711,6 +732,19 @@ pub struct Preset<T> {
     pub value: T,
     named_refs: Mutex<Vec<PresetRef>>,
 }
+impl<T: hyperkdl::NodeContentsSchema> hyperkdl::NodeSchema for Preset<T> {
+    fn from_kdl_node(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        Some(Self {
+            name: node.name().value().to_owned(),
+            value: T::from_kdl_node_contents(node, ctx)?,
+            named_refs: Mutex::new(vec![]),
+        })
+    }
+
+    fn to_kdl_node(&self) -> kdl::KdlNode {
+        self.value.to_kdl_node_with_name(&self.name)
+    }
+}
 impl<T: PartialEq> PartialEq for Preset<T> {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name && self.value == other.value
@@ -733,6 +767,7 @@ impl<T> Preset<T> {
         if named_refs.is_empty() {
             named_refs.push(PresetRef {
                 name: Arc::new(Mutex::new(self.name.clone())),
+                is_unlinked: false,
             });
         }
         named_refs[0].clone()
@@ -752,10 +787,20 @@ impl<T> Preset<T> {
 #[derive(Debug, Clone)]
 pub struct PresetRef {
     pub(crate) name: Arc<Mutex<String>>,
+    /// Whether the preset is **unlinked** (deserialized but not yet sharing an
+    /// `Arc` with the [`PresetsList`] containing the preset.)
+    is_unlinked: bool,
 }
 impl fmt::Display for PresetRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.name.lock())
+    }
+}
+impl FromStr for PresetRef {
+    type Err = !;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self::new_unlinked(s))
     }
 }
 impl PartialEq for PresetRef {
@@ -776,13 +821,46 @@ impl Hash for PresetRef {
     }
 }
 impl PresetRef {
+    /// Constructs an unlinked preset reference.
+    ///
+    /// This panics in debug mode on most uses as a reminder to link the preset
+    /// reference. Use this as a placeholder when deserializing.
+    pub(crate) fn new_unlinked(name: &str) -> Self {
+        Self {
+            name: Arc::new(Mutex::new(crate::normalize_preset_name(name).into_owned())),
+            is_unlinked: true,
+        }
+    }
+    /// Constructs a linked preset reference.
+    ///
+    /// Use this when constructing a preset reference that will be cloned and
+    /// kept in a [`PresetsList`], either as a live preset or as a tombstone.
+    pub(crate) fn new_linked(name: &str) -> Self {
+        Self {
+            is_unlinked: false,
+            ..Self::new_unlinked(name)
+        }
+    }
+
+    /// Returns the name of the preset, which is unique within a
+    /// [`PresetsList`].
     pub fn name(&self) -> String {
+        debug_assert!(!self.is_unlinked, "unlinked PresetRef");
+        self.raw_name()
+    }
+    /// Returns the name of the preset, allowing unlinked presets.
+    pub(crate) fn raw_name(&self) -> String {
         self.name.lock().clone()
+    }
+    /// Links a preset reference to a [`PresetsList`].
+    pub(crate) fn link<T: PresetData>(&mut self, presets_list: &PresetsList<T>) {
+        *self = presets_list.new_ref(&self.raw_name());
     }
     pub(crate) fn is_used_elsewhere(&self) -> bool {
         Arc::strong_count(&self.name) > 1
     }
     pub fn ptr(&self) -> usize {
+        debug_assert!(!self.is_unlinked, "unlinked PresetRef");
         Arc::as_ptr(&self.name) as usize
     }
 }
@@ -795,8 +873,9 @@ pub struct ModifiedPreset<T> {
 impl<T: Default> Default for ModifiedPreset<T> {
     fn default() -> Self {
         let name = Arc::new(Mutex::new(String::new()));
+        let is_unlinked = false; // There is no preset it should be linked to.
         Self {
-            base: PresetRef { name },
+            base: PresetRef { name, is_unlinked },
             value: Default::default(),
         }
     }

@@ -293,6 +293,7 @@ fn show_orbit_color(
 
                     view.temp_colors
                         .get_or_insert_with(|| view.colors.value.clone())
+                        .0
                         .insert(
                             puz.colors.names[color].to_owned(),
                             PaletteColor::HexCode {
@@ -346,7 +347,7 @@ fn color_system_to_hps_code(color_system: &ColorSystem, prefs: &Preferences) -> 
                 .strip_suffix(MODIFIED_SUFFIX)
                 .unwrap_or(scheme.name())
                 .to_string();
-            schemes.insert(name, scheme.value.values().cloned().collect());
+            schemes.insert(name, scheme.value.0.values().cloned().collect());
         }
 
         default_scheme = custom_schemes.schemes.last_loaded_name().clone();

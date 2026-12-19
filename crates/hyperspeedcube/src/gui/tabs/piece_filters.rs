@@ -644,7 +644,7 @@ fn show_current_filter_preset_ui_contents(
             preset_name: preset_name.as_deref().unwrap_or(""),
 
             help_contents: None,
-            yaml: None,
+            plaintext: None,
             save_status: PresetSaveStatus::Autosave,
 
             save_preset: &mut false,
@@ -970,6 +970,7 @@ fn show_filter_checkboxes_ui(
 
             let states = filters.colors.iter_values_mut();
             let rgbs = color_scheme
+                .0
                 .values()
                 .map(|color| prefs.color_palette.get(color).unwrap_or_default());
             let color_names = puzzle.colors.names.list().iter_values();

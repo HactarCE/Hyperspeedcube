@@ -9,11 +9,10 @@ use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::sync::LazyLock;
 
-use bitvec::vec::BitVec;
 use eyre::{OptionExt, eyre};
+use hyperkdl::NodeContentsSchemaProxy;
 use hypuz_core::{PerspectiveDim, Puzzle, Rgb};
 use indexmap::IndexMap;
-use serde::{Deserialize, Serialize};
 
 mod animation;
 mod colors;
@@ -40,232 +39,119 @@ pub use interaction::*;
 pub use key::AnyKey;
 pub use layout::*;
 pub use presets::*;
-pub use schema::PrefsConvert;
 pub use styles::*;
 pub use view::*;
 
-const PREFS_FILE_FORMAT: config::FileFormat = config::FileFormat::Yaml;
-const DEFAULT_PREFS_STR: &str = include_str!("default.yaml");
+const DEFAULT_PREFS_STR: &str = include_str!("hsc2-default-prefs.kdl");
+static DEFAULT_PREFS_KDL: LazyLock<kdl::KdlDocument> = LazyLock::new(|| {
+    DEFAULT_PREFS_STR
+        .parse()
+        .expect("error parsing default prefs as KDL")
+});
+pub static DEFAULT_PREFS: LazyLock<Preferences> = LazyLock::new(|| Preferences::default());
 
 pub const DEFAULT_VIEW_PRESET_NAME: &str = "Normal";
 pub const DEFAULT_ANIMATION_PRESET_NAME: &str = "Medium";
 pub const DEFAULT_LAYOUT_PRESET_NAME: &str = "Basic";
 pub const DEFAULT_CUSTOM_STYLE_NAME: &str = "Hidden";
 
-static DEFAULT_PREFS_RAW: LazyLock<schema::latest::Preferences> = LazyLock::new(|| {
-    serde_norway::from_str(DEFAULT_PREFS_STR).expect("error loading default preferences")
-});
-pub static DEFAULT_PREFS: LazyLock<Preferences> =
-    LazyLock::new(|| Preferences::from_serde(&(), DEFAULT_PREFS_RAW.clone()));
-
-#[derive(Debug, Default)]
+#[derive(Debug, hyperkdl_derive::Doc)]
+#[kdl(default, field_default = child, postprocess = Self::postprocess)]
 pub struct Preferences {
     /// Whether preferences have been modified and need to be saved.
+    #[kdl(skip)]
     pub needs_save: bool,
     /// Whether preferences have been modified only very slightly and should be
     /// saved at some point.
     ///
     /// This is used for switching presets implicitly by focusing a different
     /// puzzle view.
+    #[kdl(skip)]
     pub needs_save_eventually: bool,
 
     pub eula: bool,
+    #[kdl(default = default_prefs("online_mode"))]
     pub online_mode: bool,
+    #[kdl(default = default_prefs("check_for_updates"))]
     pub check_for_updates: bool,
-
-    pub layout: PresetsList<Layout>,
-
-    pub info: InfoPreferences,
-
-    pub image_generator: ImageGeneratorPreferences,
-
-    pub animation: PresetsList<AnimationPreferences>,
-    pub interaction: InteractionPreferences,
-    pub styles: StylePreferences,
-    pub filter_styles: PresetsList<PieceStyle>,
-
-    pub view_2d: PresetsList<ViewPreferences>,
-    pub view_3d: PresetsList<ViewPreferences>,
-    pub view_4d: PresetsList<ViewPreferences>,
-
-    pub color_palette: GlobalColorPalette,
-    /// Color scheme preferences for each color system.
-    pub color_schemes: ColorSchemePreferences,
-
-    /// Filter preferences for each puzzle.
-    pub filters: BTreeMap<String, PuzzleFilterPreferences>,
 
     /// Whether to show experimental puzzles.
     pub show_experimental_puzzles: bool,
 
+    #[kdl(postprocess = add_builtin_presets("layout"))]
+    pub layout: PresetsList<Layout>,
+
+    #[kdl(default = default_prefs("info"))]
+    pub info: InfoPreferences,
+
+    #[kdl(default = default_prefs("image_generator"))]
+    pub image_generator: ImageGeneratorPreferences,
+
+    #[kdl(postprocess = add_builtin_presets("animation"))]
+    pub animation: PresetsList<AnimationPreferences>,
+    #[kdl(default = default_prefs("interaction"))]
+    pub interaction: InteractionPreferences,
+    #[kdl(default = default_prefs("styles"))]
+    pub styles: StylePreferences,
+    #[kdl(postprocess = add_builtin_presets("filter_styles"))]
+    pub filter_styles: PresetsList<PieceStyle>,
+
+    #[kdl(postprocess = add_builtin_presets("view_2d"))]
+    pub view_2d: PresetsList<ViewPreferences>,
+    #[kdl(postprocess = add_builtin_presets("view_3d"))]
+    pub view_3d: PresetsList<ViewPreferences>,
+    #[kdl(postprocess = add_builtin_presets("view_4d"))]
+    pub view_4d: PresetsList<ViewPreferences>,
+
+    #[kdl(default = default_prefs("color_palette"))]
+    pub color_palette: GlobalColorPalette,
+    /// Color scheme preferences for each color system.
+    pub color_schemes: ColorSchemePreferences, // defaults defined in HPS
+
+    /// Filter preferences for each puzzle.
+    #[kdl(proxy = hyperkdl::ChildrenMap<_>)]
+    pub filters: BTreeMap<String, PuzzleFilterPreferences>, // defaults always empty
+
     // TODO: remove this when implementing keybinds
+    #[kdl(skip)]
     pub keybinds: std::marker::PhantomData<AnyKey>,
 }
-impl schema::PrefsConvert for Preferences {
-    type DeserContext = ();
-    type SerdeFormat = schema::latest::Preferences;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        let Self {
-            needs_save: _,
-            needs_save_eventually: _,
-            online_mode,
-            check_for_updates,
-            eula,
-            layout,
-            info,
-            image_generator,
-            animation,
-            interaction,
-            styles,
-            filter_styles,
-            view_2d,
-            view_3d,
-            view_4d,
-            color_palette,
-            color_schemes,
-            filters,
-            show_experimental_puzzles,
-            keybinds: _,
-        } = self;
-
-        let filters = filters
-            .iter()
-            .filter(|(_k, v)| !v.is_default())
-            .map(|(k, v)| (k.clone(), v.to_serde()))
-            .collect();
-
-        schema::latest::Preferences {
-            online_mode: *online_mode,
-            check_for_updates: *check_for_updates,
-            eula: *eula,
-            layout: layout.to_serde(),
-            info: info.clone(),
-            image_generator: image_generator.clone(),
-            animation: animation.to_serde(),
-            interaction: interaction.clone(),
-            styles: styles.clone(),
-            filter_styles: filter_styles.to_serde(),
-            view_2d: view_2d.to_serde(),
-            view_3d: view_3d.to_serde(),
-            view_4d: view_4d.to_serde(),
-            color_palette: color_palette.to_serde(),
-            color_schemes: color_schemes.to_serde(),
-            filters,
-            show_experimental_puzzles: *show_experimental_puzzles,
-        }
-    }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::Preferences {
-            online_mode,
-            check_for_updates,
-            eula,
-            layout,
-            info,
-            image_generator,
-            animation,
-            interaction,
-            styles,
-            filter_styles,
-            view_2d,
-            view_3d,
-            view_4d,
-            color_palette,
-            color_schemes,
-            filters,
-            show_experimental_puzzles,
-        } = value;
-
-        self.online_mode = online_mode;
-        self.check_for_updates = check_for_updates;
-        self.eula = eula;
-        self.layout.reload_from_serde(ctx, layout);
-        self.info = info;
-        self.image_generator = image_generator;
-        self.styles = styles;
-
-        self.animation.reload_from_serde(ctx, animation);
-        self.interaction.reload_from_serde(ctx, interaction);
-        self.filter_styles.reload_from_serde(ctx, filter_styles);
-
-        self.view_2d.reload_from_serde(ctx, view_2d);
-        self.view_3d.reload_from_serde(ctx, view_3d);
-        self.view_4d.reload_from_serde(ctx, view_4d);
-
-        self.color_palette.reload_from_serde(ctx, color_palette);
-        self.color_schemes.reload_from_serde(ctx, color_schemes);
-
-        let defaults = &DEFAULT_PREFS_RAW;
-        self.animation
-            .set_builtin_presets_from_default_prefs(ctx, &defaults.animation);
-        self.filter_styles
-            .set_builtin_presets_from_default_prefs(ctx, &defaults.filter_styles);
-        self.view_2d
-            .set_builtin_presets_from_default_prefs(ctx, &defaults.view_2d);
-        self.view_3d
-            .set_builtin_presets_from_default_prefs(ctx, &defaults.view_3d);
-        self.view_4d
-            .set_builtin_presets_from_default_prefs(ctx, &defaults.view_4d);
-
-        self.show_experimental_puzzles = show_experimental_puzzles;
-
-        schema::reload_btreemap(&mut self.filters, &self.filter_styles, filters);
+impl Default for Preferences {
+    fn default() -> Self {
+        // Ignore warnings
+        let (prefs, _warnings) =
+            schema::deserialize(&format!("version {}", schema::latest::PREFS_FILE_VERSION))
+                .expect("error constructing default prefs");
+        prefs
     }
 }
 impl Preferences {
-    /// Loads preferences from `user_config_source`. If loading fails, then the
-    /// existing preferences are backed up (if possible) and `backup` (or else
-    /// the default preferences) is returned.
-    pub fn load(backup: Option<Self>) -> Self {
+    /// Loads preferences from `user_config_source`. If loading fails, then an
+    /// attempt is made to back up the existing preferences file, and the
+    /// default preferences are returned.
+    pub fn load() -> Self {
         std::sync::LazyLock::force(&DEFAULT_PREFS);
 
-        let mut config = config::Config::builder()
-            .set_default("version", schema::latest::PREFS_FILE_VERSION.to_string())
-            .expect("error setting preferences schema version");
-
-        // Load default preferences.
-        let default_config_source = config::File::from_str(DEFAULT_PREFS_STR, PREFS_FILE_FORMAT);
-        config = config.add_source(default_config_source.clone());
-
-        // Load user preferences.
-        match persist::user_config_source() {
-            Ok(config_source) => config = config.add_source(config_source),
-            Err(e) => log::warn!("Error loading user preferences: {e}"),
-        }
-
-        config
-            .build()
-            .and_then(|c| c.try_deserialize::<schema::AnyVersion>())
-            .map(schema::AnyVersion::into_latest)
-            .map(|value| schema::PrefsConvert::from_serde(&(), value))
-            .unwrap_or_else(|e| {
-                log::warn!("Error loading preferences: {e}");
-
-                persist::backup_prefs_file();
-
-                // Try backup
-                backup
-                    .or_else(|| {
-                        // Try default config
-                        config::Config::builder()
-                            .add_source(default_config_source)
-                            .build()
-                            .ok()?
-                            .try_deserialize()
-                            .map(|value| schema::PrefsConvert::from_serde(&(), value))
-                            .ok()
-                    })
-                    .unwrap_or_default()
-            })
+        (|| {
+            let (prefs, warnings) = schema::deserialize(&persist::load()?)?;
+            for w in warnings {
+                log::warn!("{w}");
+            }
+            eyre::Ok(prefs)
+        })()
+        .unwrap_or_else(|e| {
+            log::warn!("error loading preferences: {e}");
+            persist::backup_prefs_file();
+            Self::default()
+        })
     }
 
     pub fn save(&mut self) {
         self.needs_save = false;
         self.needs_save_eventually = false;
+        self.remove_empty_data();
         let (tx, _join_handle) = &*persist::PREFS_SAVE_THREAD;
-        if let Err(e) = tx.send(persist::PrefsSaveCommand::Save(
-            crate::schema::AnyVersion::from_latest(self),
-        )) {
+        if let Err(e) = tx.send(persist::PrefsSaveCommand::Save(self.serialize())) {
             log::error!("Error saving preferences: {e}");
         }
     }
@@ -325,17 +211,24 @@ impl Preferences {
             .map(|preset| preset.value)
             .unwrap_or(self.styles.basic)
     }
-}
 
-#[derive(Serialize, Deserialize, Debug, Default, Clone)]
-#[serde(default)]
-pub struct PieceFilter {
-    /// Hexadecimal-encoded bitstring of which pieces are visible.
-    #[serde(with = "hypuz_util::serde_impl::hex_bitvec")]
-    pub visible_pieces: BitVec,
-    /// Opacity of hidden pieces.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hidden_opacity: Option<f32>,
+    fn postprocess(
+        self,
+        _span: hyperkdl::miette::SourceSpan,
+        _ctx: hyperkdl::DeserCtx<'_>,
+    ) -> Option<Self> {
+        Some(self.postprocessed())
+    }
+    fn postprocessed(mut self) -> Self {
+        for (_, puzzle_filter_prefs) in &mut self.filters {
+            puzzle_filter_prefs.link_style_refs(&self.filter_styles)
+        }
+        self
+    }
+
+    fn remove_empty_data(&mut self) {
+        self.filters.retain(|_k, v| !v.is_default());
+    }
 }
 
 /// Modifies `map` to ensure that it contains exactly the keys in
@@ -354,12 +247,26 @@ where
     Q: 'a + Clone + Into<K>,
     V: Default,
 {
+    enforce_map_keys_with(map, expected_keys, |_key| V::default())
+}
+
+/// Same as [`enforce_map_keys()`], but using a custom function instead of
+/// `V::default()`.
+pub fn enforce_map_keys_with<'a, K, V, Q>(
+    map: &mut IndexMap<K, V>,
+    expected_keys: impl Clone + IntoIterator<Item = &'a Q>,
+    mut default: impl FnMut(&K) -> V,
+) -> bool
+where
+    K: Hash + Eq + Clone + PartialEq<Q>,
+    Q: 'a + Clone + Into<K>,
+{
     if !itertools::equal(map.keys(), expected_keys.clone()) {
         *map = expected_keys
             .into_iter()
             .map(|q| {
                 let key: K = q.clone().into();
-                let value = map.swap_remove(&key).unwrap_or_default();
+                let value = map.swap_remove(&key).unwrap_or_else(|| default(&key));
                 (key, value)
             })
             .collect();
@@ -369,25 +276,94 @@ where
     }
 }
 
+/// Returns the value at the given `.`-separated path from the default
+/// preferences.
+///
+/// Panics if unable to deserialize the default prefs to the target type.
+fn default_prefs<T: Default + hyperkdl::NodeContentsSchema>(kdl_path: &str) -> T {
+    default_prefs_with_proxy::<T, hyperkdl::TrivialProxy>(kdl_path)
+}
+
+/// Same as [`default_prefs()`] but with a custom proxy type.
+///
+/// Panics if unable to deserialize the default prefs to the target type.
+fn default_prefs_with_proxy<T: Default, P: NodeContentsSchemaProxy<T>>(kdl_path: &str) -> T {
+    let mut keys = kdl_path.split('.');
+    if let Some(init) = DEFAULT_PREFS_KDL.get(keys.next().unwrap_or(""))
+        && let Some(node) = keys.try_fold(init, |node, key| node.children()?.get(key))
+    {
+        let mut warnings = vec![];
+        let ret = P::proxy_from_kdl_node_contents(node, hyperkdl::DeserCtx::new(&mut warnings));
+        if !warnings.is_empty() {
+            for w in warnings {
+                log::warn!("{w}");
+            }
+            panic!("got warnings while deserializing {kdl_path:?} in default prefs");
+        }
+        ret.unwrap_or_else(|| panic!("error deserializing {kdl_path:?} in default prefs"))
+    } else {
+        panic!("missing path {kdl_path:?} in default prefs");
+    }
+}
+
+fn add_builtin_presets<T: Clone + PresetData + hyperkdl::NodeContentsSchema>(
+    kdl_path: &str,
+) -> impl Fn(
+    PresetsList<T>,
+    hyperkdl::miette::SourceSpan,
+    hyperkdl::DeserCtx<'_>,
+) -> Option<PresetsList<T>> {
+    move |mut presets_list, _span, _ctx| {
+        presets_list.set_builtin_presets_from_default_prefs(kdl_path);
+        Some(presets_list)
+    }
+}
+
+fn enforce_builtin_map_keys<V: Clone, VP>(map: &mut IndexMap<String, V>, kdl_path: &str)
+where
+    VP: hyperkdl::NodeContentsSchemaProxy<V>,
+{
+    let mut ret = default_prefs_with_proxy::<
+        IndexMap<String, V>,
+        hyperkdl::ChildrenMap<IndexMap<String, V>, VP>,
+    >(kdl_path);
+    for (k, v) in std::mem::take(map) {
+        if let indexmap::map::Entry::Occupied(mut entry) = ret.entry(k) {
+            entry.insert(v);
+        }
+    }
+    *map = ret;
+}
+
+fn postprocess_enforce_builtin_map_keys_with_proxy<V: Clone, VP>(
+    kdl_path: &str,
+) -> impl Fn(
+    IndexMap<String, V>,
+    hyperkdl::miette::SourceSpan,
+    hyperkdl::DeserCtx<'_>,
+) -> Option<IndexMap<String, V>>
+where
+    VP: hyperkdl::NodeContentsSchemaProxy<V>,
+{
+    move |mut map, _span, _ctx| {
+        enforce_builtin_map_keys::<V, VP>(&mut map, kdl_path);
+        Some(map)
+    }
+}
+
+fn postprocess_enforce_builtin_map_keys<V: Clone + hyperkdl::NodeContentsSchema>(
+    kdl_path: &str,
+) -> impl Fn(
+    IndexMap<String, V>,
+    hyperkdl::miette::SourceSpan,
+    hyperkdl::DeserCtx<'_>,
+) -> Option<IndexMap<String, V>> {
+    postprocess_enforce_builtin_map_keys_with_proxy::<V, hyperkdl::TrivialProxy>(kdl_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_yaml_preserves_map_order() {
-        let mut m = IndexMap::<String, usize>::new();
-        m.insert("tenpo".to_string(), 0);
-        m.insert("mute".to_string(), 1);
-        m.insert("la".to_string(), 2);
-        m.insert("mi".to_string(), 3);
-        m.insert("toki".to_string(), 4);
-        m.insert("pona".to_string(), 5);
-        let serialized = serde_norway::to_string(&m).unwrap();
-        let deserialized: IndexMap<String, usize> = serde_norway::from_str(&serialized).unwrap();
-        for (i, &v) in deserialized.values().enumerate() {
-            assert_eq!(i, v);
-        }
-    }
 
     #[test]
     fn test_enforce_map_keys() {
@@ -416,5 +392,13 @@ mod tests {
 
         assert!(!enforce_map_keys(&mut map, &empty));
         assert_eq!(map, Map::new());
+    }
+
+    #[test]
+    fn test_prefs_deserialize_from_defaults() {
+        let prefs = Preferences::default();
+        assert!(prefs.color_palette.has(&hypuz_core::PaletteColor::Single {
+            name: "White".to_owned(),
+        }));
     }
 }

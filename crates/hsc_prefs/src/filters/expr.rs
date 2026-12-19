@@ -5,7 +5,7 @@ use std::str::FromStr;
 use hypuz_core::prelude::*;
 use itertools::Itertools;
 
-use crate::StyleMask;
+use super::StyleMask;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FilterExpr {
@@ -474,6 +474,7 @@ mod parser {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::filters::*;
 
     fn parse(s: &str) -> FilterExpr {

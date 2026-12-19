@@ -3,56 +3,13 @@
 
 use std::str::FromStr;
 
-use hyperkdl::Warning;
-use kdl::{KdlDocument, KdlError};
-
 mod proxy;
 pub mod schema;
-pub mod util;
 pub mod verify;
 
 pub use proxy::KdlProxy;
 pub use schema::latest::*;
-
-/// Error returned when deserializing a log file fails.
-#[expect(missing_docs)]
-#[derive(thiserror::Error, Debug)]
-pub enum Error {
-    #[error("missing version number")]
-    MissingVersion,
-    #[error("unsupported version number")]
-    UnsupportedVersion,
-    #[error("{0}")]
-    UnexpectedVersion(#[from] util::UnexpectedVersion),
-    #[error("{0}")]
-    Kdl(#[from] KdlError),
-}
-
-/// Deserializes a log file from a string, automatically migrating it to the
-/// latest version.
-pub fn deserialize(s: &str) -> Result<(schema::latest::LogFile, Vec<Warning>), Error> {
-    let mut doc = KdlDocument::from_str(s)?;
-
-    let mut warnings = vec![];
-
-    let (version, version_span) =
-        util::remove_version_number(&mut doc).ok_or(Error::MissingVersion)?;
-    if version > schema::latest::LOG_FILE_VERSION {
-        warnings.push(Warning {
-            span: version_span,
-            msg: "This file was saved using a newer version and might not load correctly"
-                .to_owned(),
-        });
-    }
-
-    let log_file = match version {
-        2 => schema::v2::deserialize(doc, &mut warnings)?,
-        3 => schema::v3::deserialize(doc, &mut warnings)?,
-        _ => return Err(Error::UnsupportedVersion),
-    };
-
-    Ok((log_file, warnings))
-}
+pub use schema::{Error, MAGIC_STRING, deserialize};
 
 #[cfg(test)]
 mod tests {

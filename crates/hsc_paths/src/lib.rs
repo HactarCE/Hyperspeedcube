@@ -12,7 +12,7 @@ use directories::ProjectDirs;
 pub const IS_OFFICIAL_BUILD: bool = std::option_env!("HSC_OFFICIAL_BUILD").is_some();
 
 const PREFS_FILE_NAME: &str = "hsc2-prefs";
-const PREFS_FILE_EXTENSION: &str = "yaml";
+const PREFS_FILE_EXTENSION: &str = "kdl";
 
 const STATS_FILE_NAME: &str = "hsc2-stats";
 const STATS_FILE_EXTENSION: &str = "kdl";

@@ -23,6 +23,7 @@ hsc_paths.workspace = true
 hsc_prefs.workspace = true
 hsc_stats.workspace = true
 hsc_view.workspace = true
+hyperkdl.workspace = true
 hypermath.workspace = true
 hyperpuzzle = { workspace = true, features = ["oklab"] }
 hyperpuzzlescript = { workspace = true, features = ["hsc_paths"] }
@@ -58,7 +59,6 @@ rfd.workspace = true
 semver.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
-serde_norway.workspace = true
 strum.workspace = true
 sublime_fuzzy.workspace = true
 thiserror.workspace = true

@@ -11,19 +11,16 @@ use kdl::*;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
-use crate::{Error, KdlProxy};
-
-/// Magic string that appears at the start of the log file.
-pub const MAGIC_STRING: &str = "HyperspeedcubeLog";
+use super::Error;
+use crate::KdlProxy;
 
 /// Log file version. This **MUST** be incremented whenever breaking changes are
 /// made to the log file format.
 pub const LOG_FILE_VERSION: i128 = 3;
 
-/// Deserializes a log file from a string.
-pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
-    crate::util::remove_expected_version_number_if_present(&mut doc, LOG_FILE_VERSION)?;
-
+/// Deserializes a preferences file from a KDL document without the magic string
+/// or version node.
+pub fn deserialize(doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<LogFile, Error> {
     Ok(LogFile::from_kdl_doc(&doc, hyperkdl::DeserCtx::new(warnings)).unwrap_or_default())
 }
 
@@ -39,27 +36,6 @@ pub struct LogFile {
     /// List of solves.
     #[kdl(children)]
     pub solves: Vec<Solve>,
-}
-impl LogFile {
-    /// Serializes the log file to a string.
-    pub fn serialize(&self) -> String {
-        let mut doc = self.to_kdl_doc();
-        doc.set_format(KdlDocumentFormat {
-            leading: "// Hyperspeedcube puzzle log\n".to_owned(),
-            trailing: String::new(),
-        });
-
-        doc.nodes_mut().insert(0, KdlNode::new(MAGIC_STRING));
-        doc.nodes_mut().insert(1, {
-            let mut node = KdlNode::new("version");
-            node.push(KdlEntry::new(LOG_FILE_VERSION));
-            node
-        });
-
-        doc.autoformat();
-
-        doc.to_string()
-    }
 }
 
 /// Information about the software that created the log file.
@@ -123,7 +99,7 @@ pub struct Solve {
     ///
     /// If the log does not include replay events, then undone events are not
     /// included.
-    #[kdl(proxy = hyperkdl::ChildrenList)]
+    #[kdl(proxy = hyperkdl::ChildrenList<Vec<LogEvent>>)]
     pub log: Vec<LogEvent>,
     /// Time Stamp Authority signature using [`Solve::digest_v1()`].
     #[kdl(optional)]

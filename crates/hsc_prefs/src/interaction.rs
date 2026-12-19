@@ -1,7 +1,5 @@
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, PartialEq, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct InteractionPreferences {
     pub confirm_discard_only_when_scrambled: bool,
 

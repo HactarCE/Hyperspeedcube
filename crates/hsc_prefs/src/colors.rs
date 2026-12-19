@@ -1,30 +1,58 @@
 use std::collections::{BTreeMap, btree_map};
 use std::hash::Hash;
 
+use hyperkdl::{DocSchemaProxy, NodeContentsSchemaProxy};
 use hypuz_core::notation::Str;
 use hypuz_core::{ColorSystem, PaletteColor, Rgb};
 use indexmap::IndexMap;
 use itertools::Itertools;
 
-use super::{DEFAULT_PREFS_RAW, PresetsList, schema};
+use super::PresetsList;
 
-pub type ColorScheme = IndexMap<Str, PaletteColor>;
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ColorScheme(pub IndexMap<Str, PaletteColor>);
+impl hyperkdl::NodeContentsSchema for ColorScheme {
+    fn from_kdl_node_contents(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        let m = hyperkdl::ChildrenMap::<IndexMap<Str, PaletteColor>>::proxy_from_kdl_node_contents(
+            node, ctx,
+        )?;
+        Some(Self(m))
+    }
+
+    fn to_kdl_node_with_name(&self, node_name: &str) -> kdl::KdlNode {
+        hyperkdl::ChildrenMap::<IndexMap<_, _>>::proxy_to_kdl_node_with_name(&self.0, node_name)
+    }
+}
+impl hyperkdl::DocSchema for ColorScheme {
+    fn from_kdl_doc(doc: &kdl::KdlDocument, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        let m = hyperkdl::ChildrenMap::<IndexMap<Str, PaletteColor>>::proxy_from_kdl_doc(doc, ctx)?;
+        Some(Self(m))
+    }
+
+    fn to_kdl_doc(&self) -> kdl::KdlDocument {
+        hyperkdl::ChildrenMap::<IndexMap<_, _>>::proxy_to_kdl_doc(&self.0)
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct ColorSchemePreferences(BTreeMap<String, ColorSystemPreferences>);
-impl schema::PrefsConvert for ColorSchemePreferences {
-    type DeserContext = ();
-    type SerdeFormat = BTreeMap<String, schema::latest::ColorSystemPreferences>;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        self.0
-            .iter()
-            .filter(|(_k, v)| !v.is_default())
-            .map(|(k, v)| (k.clone(), v.to_serde()))
-            .collect()
+impl hyperkdl::NodeContentsSchema for ColorSchemePreferences {
+    fn from_kdl_node_contents(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        hyperkdl::ChildrenMap::<BTreeMap<_, _>>::proxy_from_kdl_node_contents(node, ctx).map(Self)
     }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        schema::reload_btreemap(&mut self.0, ctx, value);
+
+    fn to_kdl_node_with_name(&self, node_name: &str) -> kdl::KdlNode {
+        let mut node = kdl::KdlNode::new(node_name);
+
+        let mut children = kdl::KdlDocument::new();
+        for (k, v) in &self.0 {
+            if !v.is_default() {
+                children.nodes_mut().push(v.to_kdl_node_with_name(k));
+            }
+        }
+        node.set_children(children);
+
+        node
     }
 }
 impl ColorSchemePreferences {
@@ -145,61 +173,20 @@ impl PaletteGradient {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, hyperkdl_derive::NodeContents, hyperkdl_derive::Doc)]
+#[kdl(default, field_default = child)]
 pub struct GlobalColorPalette {
     pub custom_colors: PresetsList<Rgb>,
+    #[kdl(
+        proxy = hyperkdl::ChildrenMap<_>,
+        postprocess = crate::postprocess_enforce_builtin_map_keys("color_palette.builtin_colors"),
+    )]
     pub builtin_colors: IndexMap<String, Rgb>,
+    #[kdl(
+        proxy = hyperkdl::ChildrenMap<_, hyperkdl::ArgList>,
+        postprocess = crate::postprocess_enforce_builtin_map_keys_with_proxy::<_, hyperkdl::ArgList>("color_palette.builtin_color_sets"),
+    )]
     pub builtin_color_sets: IndexMap<String, Vec<Rgb>>,
-}
-impl schema::PrefsConvert for GlobalColorPalette {
-    type DeserContext = ();
-    type SerdeFormat = schema::latest::GlobalColorPalette;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        let Self {
-            custom_colors,
-            builtin_colors,
-            builtin_color_sets,
-        } = self;
-
-        schema::latest::GlobalColorPalette {
-            custom_colors: custom_colors.to_serde_map(),
-            builtin_colors: builtin_colors.clone(),
-            builtin_color_sets: builtin_color_sets.clone(),
-        }
-    }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::GlobalColorPalette {
-            custom_colors,
-            builtin_colors,
-            builtin_color_sets,
-        } = value;
-
-        self.custom_colors.reload_from_serde_map(ctx, custom_colors);
-
-        self.builtin_colors = DEFAULT_PREFS_RAW
-            .color_palette
-            .builtin_colors
-            .iter()
-            .map(|(k, v)| (k.clone(), *builtin_colors.get(k).unwrap_or(v)))
-            .collect();
-
-        self.builtin_color_sets = DEFAULT_PREFS_RAW
-            .color_palette
-            .builtin_color_sets
-            .iter()
-            .map(|(k, v)| {
-                let user_value = builtin_color_sets.get(k).unwrap_or(const { &Vec::new() });
-                (
-                    k.clone(),
-                    v.iter()
-                        .enumerate()
-                        .map(|(i, v)| *user_value.get(i).unwrap_or(v))
-                        .collect(),
-                )
-            })
-            .collect();
-    }
 }
 impl GlobalColorPalette {
     pub fn has(&self, color: &PaletteColor) -> bool {
@@ -251,8 +238,8 @@ impl GlobalColorPalette {
         color_system: &ColorSystem,
     ) -> bool {
         // Intentionally use non-short-circuiting `|` for the side effects.
-        crate::enforce_map_keys(scheme, &**color_system.names.list())
-            | hypuz_core::ensure_color_scheme_is_valid(scheme.values_mut(), |c| self.has(c))
+        crate::enforce_map_keys(&mut scheme.0, &**color_system.names.list())
+            | hypuz_core::ensure_color_scheme_is_valid(scheme.0.values_mut(), |c| self.has(c))
     }
 
     #[expect(clippy::type_complexity)]
@@ -273,24 +260,31 @@ impl GlobalColorPalette {
             })
             .collect()
     }
+
+    pub fn reload(&mut self, new_values: Self) {
+        self.custom_colors
+            .reload_user_presets(new_values.custom_colors);
+        self.builtin_colors = new_values.builtin_colors;
+        self.builtin_color_sets = new_values.builtin_color_sets;
+        self.postprocess();
+    }
+
+    fn postprocess(&mut self) {
+        crate::enforce_builtin_map_keys::<_, hyperkdl::TrivialProxy>(
+            &mut self.builtin_colors,
+            "color_palette.builtin_colors",
+        );
+        crate::enforce_builtin_map_keys::<_, hyperkdl::ArgList>(
+            &mut self.builtin_color_sets,
+            "color_palette.builtin_color_sets",
+        );
+    }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct ColorSystemPreferences {
     pub schemes: PresetsList<ColorScheme>,
-}
-impl schema::PrefsConvert for ColorSystemPreferences {
-    type DeserContext = <PresetsList<ColorScheme> as schema::PrefsConvert>::DeserContext;
-    type SerdeFormat = <PresetsList<ColorScheme> as schema::PrefsConvert>::SerdeFormat;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        let Self { schemes } = self;
-
-        schemes.to_serde()
-    }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        self.schemes.reload_from_serde(ctx, value);
-    }
 }
 impl ColorSystemPreferences {
     /// Creates factory-default preferences for a color system.
@@ -323,10 +317,14 @@ impl ColorSystemPreferences {
 }
 
 fn preset_from_color_scheme(color_system: &ColorSystem, name: &str) -> (String, ColorScheme) {
-    let value = color_system
-        .get_scheme_or_default(name)
-        .iter()
-        .filter_map(|(id, color)| Some((color_system.names.get(id).ok()?.clone(), color.clone())))
-        .collect();
+    let value = ColorScheme(
+        color_system
+            .get_scheme_or_default(name)
+            .iter()
+            .filter_map(|(id, color)| {
+                Some((color_system.names.get(id).ok()?.clone(), color.clone()))
+            })
+            .collect(),
+    );
     (name.to_string(), value)
 }

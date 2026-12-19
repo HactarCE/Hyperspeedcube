@@ -11,11 +11,9 @@ pub const STATS_FILE_VERSION: i128 = 1;
 
 /// Deserializes a version 1 statistics file.
 pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<StatsDb, Error> {
-    hsc_log::util::remove_expected_version_number_if_present(&mut doc, STATS_FILE_VERSION)?;
-
     Ok(StatsDb {
         last_modified: None,
-        puzzles: hyperkdl::ChildrenMap::<TrivialProxy>::proxy_from_kdl_doc(
+        puzzles: hyperkdl::ChildrenMap::<_, TrivialProxy>::proxy_from_kdl_doc(
             &doc,
             hyperkdl::DeserCtx::new(warnings),
         )

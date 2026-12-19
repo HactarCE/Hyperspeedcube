@@ -1,7 +1,5 @@
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, hyperkdl_derive::NodeContents, hyperkdl_derive::Doc)]
+#[kdl(field_default = child)]
 pub struct ViewPreferences {
     /// View scale.
     pub view_scale: f32,

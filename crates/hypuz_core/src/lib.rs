@@ -41,7 +41,7 @@ pub use crate::logging::*;
 pub use crate::names::{
     AutoNames, is_name_spec_valid, name_spec_matches_name, preferred_name_from_name_spec,
 };
-pub use crate::rgb::Rgb;
+pub use crate::rgb::{Rgb, RgbParseError};
 pub use crate::timestamp::Timestamp;
 
 /// Prelude of common imports.

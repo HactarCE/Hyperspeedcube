@@ -1,10 +1,10 @@
-use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign};
+use std::fmt;
+use std::str::FromStr;
 
-use hypuz_core::{Piece, PieceMask, Puzzle, Rgb, StickerMask};
-use serde::{Deserialize, Serialize};
+use hypuz_core::Rgb;
 
-#[derive(Serialize, Deserialize, Debug, Default, Clone)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct StylePreferences {
     pub dark_background_color: Rgb,
     pub light_background_color: Rgb,
@@ -20,42 +20,65 @@ pub struct StylePreferences {
     pub blind: PieceStyle,
 }
 
-#[derive(Serialize, Deserialize, Debug, Default, Copy, Clone, PartialEq)]
-#[serde(default)]
+#[derive(
+    Debug, Default, Copy, Clone, PartialEq, hyperkdl_derive::NodeContents, hyperkdl_derive::Doc,
+)]
+#[kdl(field_default = child)]
 pub struct PieceStyle {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub interactable: Option<bool>,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub face_opacity: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub face_color: Option<StyleColorMode>,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub outline_opacity: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub outline_size: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub outline_color: Option<StyleColorMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[kdl(optional)]
     pub outline_lighting: Option<bool>,
 }
 
-#[derive(
-    Serialize, Deserialize, Debug, Default, Copy, Clone, PartialEq, Eq, Hash, strum::Display,
-)]
-#[serde(tag = "mode")]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum StyleColorMode {
     #[default]
-    #[serde(rename = "sticker")]
     FromSticker,
-    #[serde(rename = "fixed")]
     FixedColor {
-        #[serde(default)]
         color: Rgb,
     },
-    #[serde(rename = "rainbow")]
     Rainbow,
+}
+hyperkdl::impl_node_contents_schema_via_proxy!(
+    StyleColorMode,
+    hyperkdl::SingleArgument<hyperkdl::StringProxy>,
+);
+impl fmt::Display for StyleColorMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StyleColorMode::FromSticker => write!(f, "sticker"),
+            StyleColorMode::FixedColor { color } => write!(f, "{color}"),
+            StyleColorMode::Rainbow => write!(f, "rainbow"),
+        }
+    }
+}
+impl FromStr for StyleColorMode {
+    type Err = StyleColorModeParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.starts_with('#') {
+            Ok(Self::FixedColor { color: s.parse()? })
+        } else {
+            match s {
+                "sticker" => Ok(StyleColorMode::FromSticker),
+                "rainbow" => Ok(StyleColorMode::Rainbow),
+                _ => Err(StyleColorModeParseError::Unknown),
+            }
+        }
+    }
 }
 impl StyleColorMode {
     /// Modifies the color mode as needed to ensure that all stickers have the
@@ -103,114 +126,10 @@ impl StyleColorMode {
     }
 }
 
-/// Set of style targets: individual stickers and pieces' internals.
-///
-/// The two halves are independent, so a piece's stickers and its internals may
-/// have different styles. `piece_internals` is a set of pieces, where each bit
-/// represents all non-sticker surfaces of one piece.
-///
-/// This is the result of evaluating a [`crate::FilterExpr`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct StyleMask {
-    /// Styled stickers.
-    pub stickers: StickerMask,
-    /// Pieces whose internals are styled.
-    pub piece_internals: PieceMask,
-}
-
-impl StyleMask {
-    /// Constructs an empty mask.
-    pub fn new_empty(puz: &Puzzle) -> Self {
-        Self::new_empty_from_counts(puz.pieces.len(), puz.stickers.len())
-    }
-    /// Constructs a mask containing all style targets.
-    pub fn new_full(puz: &Puzzle) -> Self {
-        Self::new_full_from_counts(puz.pieces.len(), puz.stickers.len())
-    }
-    /// Constructs an empty mask, given the number of pieces and stickers in a
-    /// puzzle.
-    pub fn new_empty_from_counts(piece_count: usize, sticker_count: usize) -> Self {
-        Self {
-            stickers: StickerMask::new_empty(sticker_count),
-            piece_internals: PieceMask::new_empty(piece_count),
-        }
-    }
-    /// Constructs a mask containing all style targets, given the number of
-    /// pieces and stickers in a puzzle.
-    pub fn new_full_from_counts(piece_count: usize, sticker_count: usize) -> Self {
-        Self {
-            stickers: StickerMask::new_full(sticker_count),
-            piece_internals: PieceMask::new_full(piece_count),
-        }
-    }
-    /// Constructs a mask containing all surfaces of the given pieces.
-    pub fn from_pieces(puz: &Puzzle, pieces: impl IntoIterator<Item = Piece>) -> Self {
-        Self::from_piece_mask(puz, PieceMask::from_iter(puz.pieces.len(), pieces))
-    }
-    /// Constructs a mask containing all surfaces of the given pieces.
-    pub fn from_piece_mask(puz: &Puzzle, pieces: PieceMask) -> Self {
-        let mut stickers = StickerMask::new_empty(puz.stickers.len());
-        for piece in &pieces {
-            for &sticker in &puz.pieces[piece].stickers {
-                stickers.insert(sticker);
-            }
-        }
-
-        Self {
-            stickers,
-            piece_internals: pieces,
-        }
-    }
-    /// Returns whether the mask is empty.
-    pub fn is_empty(&self) -> bool {
-        self.stickers.is_empty() && self.piece_internals.is_empty()
-    }
-    /// Returns the complement of the mask.
-    #[must_use]
-    pub fn complement(&self) -> Self {
-        Self {
-            stickers: !&self.stickers,
-            piece_internals: !&self.piece_internals,
-        }
-    }
-
-    /// Returns whether the mask can be losslessly represented as a set of
-    /// pieces rather than a set of surfaces.
-    pub fn is_simple_piece_mask(&self, puz: &Puzzle) -> bool {
-        puz.stickers.iter().all(|(sticker, sticker_info)| {
-            self.stickers.contains(sticker) == self.piece_internals.contains(sticker_info.piece)
-        })
-    }
-}
-
-impl BitAndAssign<&Self> for StyleMask {
-    fn bitand_assign(&mut self, rhs: &Self) {
-        self.stickers &= &rhs.stickers;
-        self.piece_internals &= &rhs.piece_internals;
-    }
-}
-
-impl BitAnd<&Self> for StyleMask {
-    type Output = Self;
-
-    fn bitand(mut self, rhs: &Self) -> Self::Output {
-        self &= rhs;
-        self
-    }
-}
-
-impl BitOrAssign<&Self> for StyleMask {
-    fn bitor_assign(&mut self, rhs: &Self) {
-        self.stickers |= &rhs.stickers;
-        self.piece_internals |= &rhs.piece_internals;
-    }
-}
-
-impl BitOr<&Self> for StyleMask {
-    type Output = Self;
-
-    fn bitor(mut self, rhs: &Self) -> Self::Output {
-        self |= rhs;
-        self
-    }
+#[derive(thiserror::Error, Debug)]
+pub enum StyleColorModeParseError {
+    #[error("unknown style color mode")]
+    Unknown,
+    #[error("error parsing color: {0}")]
+    Rgb(#[from] hypuz_core::RgbParseError),
 }

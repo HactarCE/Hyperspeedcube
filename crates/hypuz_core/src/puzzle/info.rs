@@ -160,6 +160,10 @@ pub enum PaletteColor {
         total: usize,
     },
 }
+hyperkdl::impl_node_contents_schema_via_proxy!(
+    PaletteColor,
+    hyperkdl::SingleArgument<hyperkdl::StringProxy>,
+);
 impl FromStr for PaletteColor {
     type Err = eyre::Report;
 

@@ -1,15 +1,13 @@
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Debug, Default, Clone)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct InfoPreferences {
     pub keybinds_reference: KeybindsReferencePreferences,
 
     pub modifier_toggles: bool,
 }
 
-#[derive(Serialize, Deserialize, Debug, Default, Copy, Clone)]
-#[serde(default)]
+#[derive(Debug, Default, Copy, Clone, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct KeybindsReferencePreferences {
     pub function: bool,
     pub navigation: bool,

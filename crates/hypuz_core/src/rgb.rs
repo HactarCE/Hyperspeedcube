@@ -5,6 +5,9 @@ use std::str::FromStr;
 pub use oklab::Oklab;
 use serde::de::Error;
 
+/// Error returned by [`Rgb::from_str()`].
+pub type RgbParseError = hex::FromHexError;
+
 /// 8-bit sRGB color that serializes to a string like `"#ff00ff"`.
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct Rgb {
@@ -17,7 +20,7 @@ impl fmt::Display for Rgb {
     }
 }
 impl FromStr for Rgb {
-    type Err = hex::FromHexError;
+    type Err = RgbParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let rgb = color_from_hex_str(s)?;

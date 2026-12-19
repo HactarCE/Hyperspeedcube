@@ -1,19 +1,20 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
 
-use hypuz_core::prelude::*;
 use itertools::Itertools;
-use parking_lot::Mutex;
 
 mod checkboxes;
 mod expr;
+mod rule;
+mod style_mask;
 
 pub use checkboxes::*;
 pub use expr::*;
+pub use rule::*;
+pub use style_mask::*;
 
-use super::{PieceStyle, PresetRef, PresetTombstone, PresetsList, StyleMask, schema};
+use crate::{PieceStyle, PresetRef, PresetTombstone, PresetsList};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct FilterPresetName {
@@ -34,54 +35,39 @@ pub struct FilterPresetRef {
 impl fmt::Display for FilterPresetRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(seq) = &self.seq {
-            write!(f, "{} ~ ", seq.name())?;
+            write!(f, "{} ~ ", seq.raw_name())?;
         }
-        write!(f, "{}", self.preset.name())?;
+        write!(f, "{}", self.preset.raw_name())?;
         Ok(())
     }
 }
 impl FilterPresetRef {
     pub fn name(&self) -> FilterPresetName {
         FilterPresetName {
-            seq: self.seq.as_ref().map(|r| r.name()),
-            preset: self.preset.name(),
+            seq: self.seq.as_ref().map(|r| r.raw_name()),
+            preset: self.preset.raw_name(),
         }
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, hyperkdl_derive::NodeContents)]
+#[kdl(default, field_default = child)]
 pub struct PuzzleFilterPreferences {
     pub presets: PresetsList<FilterPreset>,
     pub sequences: PresetsList<PresetsList<FilterSeqPreset>>,
 }
-impl schema::PrefsConvert for PuzzleFilterPreferences {
-    type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::latest::PuzzleFilterPreferences;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        let Self { presets, sequences } = self;
-
-        let presets = presets.to_serde_map();
-        let sequences = sequences
-            .user_presets()
-            .map(|p| (p.name().clone(), p.value.to_serde_map()))
-            .collect();
-
-        schema::latest::PuzzleFilterPreferences { presets, sequences }
-    }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::PuzzleFilterPreferences { presets, sequences } = value;
-
-        self.presets.reload_from_serde_map(ctx, presets);
-        self.sequences.reload_from_presets_map(
-            sequences
-                .into_iter()
-                .filter(|(_, seq)| !seq.is_empty()) // Remove empty sequences
-                .map(|(name, seq)| (name, PresetsList::from_serde_map(ctx, seq))),
-        );
-    }
-}
 impl PuzzleFilterPreferences {
+    pub(crate) fn link_style_refs(&mut self, styles: &PresetsList<PieceStyle>) {
+        for p in &mut self.presets.iter_all_values_mut() {
+            p.link_style_refs(styles);
+        }
+        for seq in &mut self.sequences.iter_all_values_mut() {
+            for p in seq.iter_all_values_mut() {
+                p.inner.link_style_refs(styles);
+            }
+        }
+    }
+
     /// Returns whether a filter preset exists with the given name.
     pub fn has_preset(&self, name: &FilterPresetName) -> bool {
         match &name.seq {
@@ -165,12 +151,8 @@ impl PuzzleFilterPreferences {
                     preset: seq.value.new_ref(&name.preset),
                 },
                 None => {
-                    let seq_ref = PresetRef {
-                        name: Arc::new(Mutex::new(seq_name.to_owned())),
-                    };
-                    let preset_ref = PresetRef {
-                        name: Arc::new(Mutex::new(name.preset.clone())),
-                    };
+                    let seq_ref = PresetRef::new_linked(seq_name);
+                    let preset_ref = PresetRef::new_linked(&name.preset);
 
                     self.sequences.add_tombstone(
                         seq_name.to_owned(),
@@ -241,8 +223,8 @@ impl PuzzleFilterPreferences {
         })
     }
 
-    /// Returns whether the filter preferences contains the defaults and so does
-    /// not need to be saved.
+    /// Returns whether the filter preferences are empty and so do not need to
+    /// be saved.
     pub(crate) fn is_default(&self) -> bool {
         let Self { presets, sequences } = self;
         presets.is_default() && sequences.is_default()
@@ -256,27 +238,13 @@ pub struct FilterSeqPreset {
     pub skip: bool,
     pub inner: FilterPreset,
 }
-impl schema::PrefsConvert for FilterSeqPreset {
-    type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::latest::FilterSeqPreset;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        schema::latest::FilterSeqPreset {
-            include_previous: self.include_previous,
-            skip: self.skip,
-            inner: self.inner.to_serde(),
-        }
+impl hyperkdl::NodeContentsSchema for FilterSeqPreset {
+    fn from_kdl_node_contents(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        KdlFilterPreset::from_kdl_node_contents(node, ctx).map(Self::from_schema)
     }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::FilterSeqPreset {
-            include_previous,
-            skip,
-            inner,
-        } = value;
 
-        self.include_previous = include_previous;
-        self.skip = skip;
-        self.inner = FilterPreset::from_serde(ctx, inner);
+    fn to_kdl_node_with_name(&self, node_name: &str) -> kdl::KdlNode {
+        self.to_schema().to_kdl_node_with_name(node_name)
     }
 }
 impl From<FilterPreset> for FilterSeqPreset {
@@ -295,6 +263,21 @@ impl FilterSeqPreset {
     pub fn new_with_single_rule(fallback_style: Option<PresetRef>) -> Self {
         FilterPreset::new_with_single_rule(fallback_style).into()
     }
+
+    fn to_schema(&self) -> KdlFilterPreset {
+        KdlFilterPreset {
+            include_previous: Some(self.include_previous),
+            skip: Some(self.skip),
+            ..self.inner.to_schema()
+        }
+    }
+    fn from_schema(value: KdlFilterPreset) -> Self {
+        Self {
+            include_previous: value.include_previous.unwrap_or(false),
+            skip: value.skip.unwrap_or(false),
+            inner: FilterPreset::from_schema(value),
+        }
+    }
 }
 
 /// Filter preset (standalone; not in a sequence).
@@ -305,28 +288,13 @@ pub struct FilterPreset {
     /// Style to apply to pieces not covered by any rule.
     pub fallback_style: Option<PresetRef>,
 }
-impl schema::PrefsConvert for FilterPreset {
-    type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::latest::FilterPreset;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        schema::latest::FilterPreset {
-            rules: self.rules.iter().map(|rule| rule.to_serde()).collect(),
-            fallback_style: self.fallback_style.as_ref().map(|p| p.name()),
-        }
+impl hyperkdl::NodeContentsSchema for FilterPreset {
+    fn from_kdl_node_contents(node: &kdl::KdlNode, ctx: hyperkdl::DeserCtx<'_>) -> Option<Self> {
+        KdlFilterPreset::from_kdl_node_contents(node, ctx).map(Self::from_schema)
     }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::FilterPreset {
-            rules,
-            fallback_style,
-        } = value;
 
-        self.rules = rules
-            .into_iter()
-            .map(|rule| FilterRule::from_serde(ctx, rule))
-            .collect();
-
-        self.fallback_style = fallback_style.map(|s| ctx.new_ref(&s));
+    fn to_kdl_node_with_name(&self, node_name: &str) -> kdl::KdlNode {
+        self.to_schema().to_kdl_node_with_name(node_name)
     }
 }
 impl FilterPreset {
@@ -339,131 +307,56 @@ impl FilterPreset {
             fallback_style,
         }
     }
-}
 
-#[derive(Debug, Default, Clone)]
-pub struct FilterRule {
-    pub enabled: bool,
-    pub style: Option<PresetRef>,
-    /// Filter expression representing the set of affected surfaces.
-    ///
-    /// If this is modified, you **must** call
-    /// [`Self::update_checkboxes_from_expr()`].
-    pub expr: String,
-    /// Cached checkbox representation of `expr`.
-    cached_checkboxes: CachedFilterCheckboxes,
-    /// Whether to show checkboxes if possible (defaults to `true`).
-    pub show_checkboxes: bool,
-}
-impl PartialEq for FilterRule {
-    fn eq(&self, other: &Self) -> bool {
-        self.enabled == other.enabled && self.style == other.style && self.expr == other.expr
-    }
-}
-impl Eq for FilterRule {}
-impl schema::PrefsConvert for FilterRule {
-    type DeserContext = PresetsList<PieceStyle>;
-    type SerdeFormat = schema::latest::FilterRule;
-
-    fn to_serde(&self) -> Self::SerdeFormat {
-        let Self {
-            enabled,
-            style,
-            expr,
-            cached_checkboxes: _,
-            show_checkboxes: _,
-        } = self;
-
-        schema::latest::FilterRule {
-            enabled: *enabled,
-            style: style.as_ref().map(|p| p.name()),
-            expr: expr.clone(),
+    fn to_schema(&self) -> KdlFilterPreset {
+        KdlFilterPreset {
+            include_previous: None,
+            skip: None,
+            fallback_style: self
+                .fallback_style
+                .as_ref()
+                .map(|preset_ref| preset_ref.name()),
+            rules: self.rules.iter().map(FilterRule::to_schema).collect(),
         }
     }
-    fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
-        let schema::latest::FilterRule {
-            enabled,
-            style,
-            expr,
-        } = value;
-
-        self.enabled = enabled;
-        self.style = style.map(|s| ctx.new_ref(&s));
-        self.expr = expr;
-        self.cached_checkboxes = CachedFilterCheckboxes::Uncomputed;
-    }
-}
-impl FilterRule {
-    /// Constructs a new empty enabled rule.
-    pub fn new() -> Self {
+    fn from_schema(value: KdlFilterPreset) -> Self {
         Self {
-            enabled: true,
-            style: None,
-            expr: FilterExpr::All.to_string(),
-            cached_checkboxes: CachedFilterCheckboxes::Uncomputed,
-            show_checkboxes: true,
+            rules: value
+                .rules
+                .into_iter()
+                .map(FilterRule::from_schema)
+                .collect(),
+            fallback_style: value.fallback_style.as_deref().map(PresetRef::new_unlinked),
         }
     }
 
-    pub fn eval(&self, puz: &Puzzle) -> StyleMask {
-        self.expr
-            .parse::<FilterExpr>()
-            .unwrap_or_else(|e: !| e) // TODO: .into_ok()
-            .eval(puz)
-    }
-
-    /// Marks the checkboxes as needing to be recomputed from the filter
-    /// expression.
-    pub fn update_checkboxes_from_expr(&mut self) {
-        self.cached_checkboxes = CachedFilterCheckboxes::Uncomputed;
-    }
-    /// Updates the filter expression to match the checkboxes.
-    pub fn update_expr_from_checkboxes(&mut self, ctx: &impl FilterCheckboxesCtx) {
-        if let CachedFilterCheckboxes::Cached(checkboxes) = &self.cached_checkboxes {
-            self.expr = checkboxes.to_string(ctx);
-        }
-    }
-
-    /// Recomputes the cached checkboxes if they have not been computed yet.
-    fn ensure_checkboxes_computed(&mut self, ctx: &impl FilterCheckboxesCtx) {
-        if matches!(self.cached_checkboxes, CachedFilterCheckboxes::Uncomputed) {
-            let expr = self.expr.parse().unwrap_or_else(|e: !| e); // TODO: .into_ok()
-            self.cached_checkboxes = match FilterCheckboxes::from_filter_expr(&expr, ctx) {
-                Some(checkboxes) => CachedFilterCheckboxes::Cached(checkboxes),
-                None => CachedFilterCheckboxes::InvalidAsCheckboxes,
-            };
-        }
-    }
-
-    /// Returns the filter expression as checkboxes, if the expression can be
-    /// represented as checkboxes.
-    ///
-    /// If this is modified, you **must** call
-    /// [`Self::update_expr_from_checkboxes()`].
-    pub fn as_checkboxes(
-        &mut self,
-        ctx: &impl FilterCheckboxesCtx,
-    ) -> Option<&mut FilterCheckboxes> {
-        self.ensure_checkboxes_computed(ctx);
-        match &mut self.cached_checkboxes {
-            CachedFilterCheckboxes::Cached(checkboxes) => Some(checkboxes),
-            CachedFilterCheckboxes::Uncomputed | CachedFilterCheckboxes::InvalidAsCheckboxes => {
-                None
+    pub(crate) fn link_style_refs(&mut self, styles: &PresetsList<PieceStyle>) {
+        for rule in &mut self.rules {
+            if let Some(style_ref) = &mut rule.style {
+                style_ref.link(styles);
             }
         }
     }
 }
 
-/// Cached checkbox representation of a filter rule's expression text.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub enum CachedFilterCheckboxes {
-    /// Checkboxes have not been computed from the expression text yet.
-    #[default]
-    Uncomputed,
-    /// The expression text is equivalent to these checkboxes.
-    Cached(FilterCheckboxes),
-    /// The expression text cannot be represented as checkboxes.
-    InvalidAsCheckboxes,
+/// Struct used to serialize/deserialize [`FilterPreset`] and
+/// [`FilterSeqPreset`].
+#[derive(Debug, Default, hyperkdl_derive::NodeContents)]
+#[kdl(field_default = property)]
+pub(crate) struct KdlFilterPreset {
+    /// Only used for [`FilterSeqPreset`].
+    #[kdl(optional)]
+    pub include_previous: Option<bool>,
+
+    /// Only used for [`FilterSeqPreset`].
+    #[kdl(optional)]
+    pub skip: Option<bool>,
+
+    #[kdl(optional)]
+    pub fallback_style: Option<String>,
+
+    #[kdl(children)]
+    pub rules: Vec<KdlFilterRule>,
 }
 
 #[cfg(test)]

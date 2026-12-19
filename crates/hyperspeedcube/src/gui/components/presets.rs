@@ -3,12 +3,11 @@ use std::borrow::Cow;
 use hcegui::dnd::{DndStyle, ReorderDnd};
 use hcegui::mdi::IconButton;
 use hsc_prefs::{ModifiedPreset, PresetData, PresetsList};
-use serde::{Deserialize, Serialize};
 
 use super::{HelpHoverWidget, PrefsUi, TextEditPopup, TextEditPopupResponse, TextValidationResult};
 use crate::L;
 use crate::gui::EguiOptionValue;
-use crate::gui::components::PlaintextYamlEditor;
+use crate::gui::components::PlaintextPrefsEditor;
 use crate::gui::ext::{DndReorderExt, ResponseExt};
 use crate::gui::markdown::{md, md_bold_user_text, md_inline};
 use crate::locales::PresetStrings;
@@ -50,7 +49,7 @@ pub struct PresetsUi<'a, T: PresetData + Default> {
 }
 impl<'a, T: PresetData> PresetsUi<'a, T>
 where
-    T: Serialize + for<'de> Deserialize<'de> + Default + Clone + PartialEq,
+    T: Default + Clone + PartialEq + hyperkdl::DocSchema,
 {
     /// Constructs a `PresetsUi` with dummy values. It should be made
     /// noninteractive by calling `ui.disable()` before displaying it.
@@ -162,7 +161,7 @@ where
         presets_set: Option<&str>,
         add_contents: impl FnOnce(PrefsUi<'_, T>),
     ) where
-        T: 'static + PartialEq + Serialize + for<'de> Deserialize<'de> + std::fmt::Debug,
+        T: 'static + std::fmt::Debug + PartialEq + hyperkdl::DocSchema,
     {
         ui.set_min_width(PRESETS_UI_MIN_WIDTH);
         ui.group(|ui| {
@@ -438,7 +437,7 @@ where
         ui: &mut egui::Ui,
         add_contents: impl FnOnce(PrefsUi<'_, T>),
     ) where
-        T: 'static + PartialEq + Serialize + for<'de> Deserialize<'de> + std::fmt::Debug,
+        T: 'static + std::fmt::Debug + PartialEq + hyperkdl::DocSchema,
     {
         let mut save_preset = false;
 
@@ -447,7 +446,7 @@ where
             None => T::default(),
         };
 
-        let yaml = PlaintextYamlEditor::<T>::new(ui, self.id);
+        let plaintext = PlaintextPrefsEditor::<T>::new(ui, self.id);
 
         let base_preset_name = self.current.base.name();
 
@@ -456,7 +455,7 @@ where
             preset_name: &base_preset_name,
 
             help_contents: self.help_contents,
-            yaml: Some((&yaml, &self.current.value)),
+            plaintext: Some((&plaintext, &self.current.value)),
             save_status: if self.autosave {
                 PresetSaveStatus::Autosave
             } else {
@@ -470,15 +469,15 @@ where
         });
         ui.add_space(ui.spacing().item_spacing.y);
         egui::ScrollArea::new([true, self.vscroll])
-            .id_salt((self.id, yaml.is_open(ui)))
+            .id_salt((self.id, plaintext.is_open(ui)))
             .auto_shrink([false, true])
-            .show(ui, |ui| match yaml.is_open(ui) {
+            .show(ui, |ui| match plaintext.is_open(ui) {
                 true => {
-                    if let Some(r) = yaml.show(ui)
+                    if let Some(r) = plaintext.show(ui)
                         && r.changed()
                     {
                         // Update value from YAML editor.
-                        if let Some(Ok(deserialized)) = yaml.deserialize(ui) {
+                        if let Some(Ok(deserialized)) = plaintext.deserialize(ui) {
                             self.current.value = deserialized;
                             *self.changed = true;
                         }
@@ -513,14 +512,14 @@ pub struct PresetHeaderUi<'a, T> {
     pub preset_name: &'a str,
 
     pub help_contents: Option<&'a str>,
-    pub yaml: Option<(&'a PlaintextYamlEditor<T>, &'a T)>,
+    pub plaintext: Option<(&'a PlaintextPrefsEditor<T>, &'a T)>,
     pub save_status: PresetSaveStatus,
 
     pub save_preset: &'a mut bool,
 }
 impl<T> egui::Widget for PresetHeaderUi<'_, T>
 where
-    T: Serialize + for<'de> Deserialize<'de> + Clone,
+    T: Clone + hyperkdl::DocSchema,
 {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         ui.horizontal(|ui| {
@@ -557,7 +556,7 @@ where
                 }
 
                 // Edit as plaintext button
-                if let Some((yaml, current_value)) = self.yaml {
+                if let Some((yaml, current_value)) = self.plaintext {
                     yaml.show_edit_as_plaintext_button(ui, current_value);
                 }
 

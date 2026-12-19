@@ -128,7 +128,7 @@ impl<'a> ColorsUi<'a> {
     fn update_reverse_color_map(&mut self, color_scheme: &ColorScheme) {
         // Construct a reverse map from color assignment to puzzle color. This
         // assumes that the color scheme is already valid.
-        for (color_name, palette_color) in color_scheme {
+        for (color_name, palette_color) in &color_scheme.0 {
             self.palette_color_to_puzzle_color
                 .insert(palette_color.clone(), color_name.clone());
 
@@ -308,7 +308,7 @@ impl<'a> ColorsUi<'a> {
     }
     fn reorder_color_to(
         &self,
-        map: &mut ColorScheme,
+        color_scheme: &mut ColorScheme,
         name: Str,
         mut new_assignment: PaletteColor,
         before_or_after: BeforeOrAfter,
@@ -343,7 +343,7 @@ impl<'a> ColorsUi<'a> {
                     total,
                 })
             {
-                map.insert(
+                color_scheme.0.insert(
                     name.clone(),
                     PaletteColor::Gradient {
                         gradient_name: gradient_name.clone(),
@@ -355,16 +355,21 @@ impl<'a> ColorsUi<'a> {
         }
 
         // Insert the new color.
-        map.insert(name, new_assignment);
+        color_scheme.0.insert(name, new_assignment);
     }
-    fn swap_color_to(&self, map: &mut ColorScheme, name: Str, new_assignment: PaletteColor) {
+    fn swap_color_to(
+        &self,
+        color_scheme: &mut ColorScheme,
+        name: Str,
+        new_assignment: PaletteColor,
+    ) {
         let old_name = self.palette_color_to_puzzle_color.get(&new_assignment);
-        let old_assignment = map.insert(name, new_assignment);
+        let old_assignment = color_scheme.0.insert(name, new_assignment);
 
         if let Some(old_assignment) = old_assignment
             && let Some(old_name) = old_name
         {
-            map.insert(old_name.clone(), old_assignment);
+            color_scheme.0.insert(old_name.clone(), old_assignment);
         }
     }
 
