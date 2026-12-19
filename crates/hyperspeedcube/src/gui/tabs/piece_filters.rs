@@ -960,46 +960,38 @@ fn show_filter_checkboxes_ui(
             }
         })
         .body(|ui| {
-            let states_iter = filters.colors.iter_values_mut();
-            let rgbs_iter = color_scheme
+            let max_color_name_width = puzzle
+                .colors
+                .names
+                .list()
+                .iter_values()
+                .map(|name| text_width(ui, &**name))
+                .fold(0.0_f32, f32::max);
+
+            let states = filters.colors.iter_values_mut();
+            let rgbs = color_scheme
                 .values()
                 .map(|color| prefs.color_palette.get(color).unwrap_or_default());
             let color_names = puzzle.colors.names.list().iter_values();
 
-            // TODO: refactor
-            let show_the_things = |ui: &mut egui::Ui| {
-                for ((state, rgb), display_name) in states_iter.zip(rgbs_iter).zip(color_names) {
-                    let r = &ui.add(
-                        FilterCheckbox::new(allowed_states, Some(state), &**display_name)
-                            .color(rgb.to_egui_color32())
-                            .indent(),
-                    );
-                    *changed |= r.changed();
-                }
-            };
-
-            if puzzle.colors.len() > 12 {
-                egui::Frame {
-                    stroke: egui::Stroke {
-                        width: 1.0,
-                        color: ui.visuals().window_stroke.color,
-                    },
-                    inner_margin: egui::Margin::same(3),
-                    ..Default::default()
-                }
+            egui::ScrollArea::vertical()
+                .id_salt(unique_id!(&id))
+                .min_scrolled_height(300.0)
+                .max_height(100.0)
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt(unique_id!(&id))
-                        .min_scrolled_height(300.0)
-                        .max_height(100.0)
-                        .show(ui, |ui| {
-                            show_the_things(ui);
-                            ui.set_min_width(ui.min_rect().width() + 50.0);
-                        });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.y = ui.spacing().item_spacing.x;
+                        for (state, rgb, display_name) in
+                            itertools::izip!(states, rgbs, color_names)
+                        {
+                            let r = ui.add(
+                                FilterCheckbox::new(allowed_states, Some(state), &**display_name)
+                                    .color(rgb.to_egui_color32(), max_color_name_width),
+                            );
+                            *changed |= r.changed();
+                        }
+                    });
                 });
-            } else {
-                show_the_things(ui);
-            }
         });
 
     show_piece_type_hierarchy(

@@ -1,5 +1,8 @@
 use egui::NumExt;
 
+/// Padding inside the colored rectangle.
+const COLOR_RECT_PADDING: egui::Vec2 = egui::vec2(4.0, 2.0);
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum FilterCheckboxAllowedStates {
     /// Three states: blank, check, X
@@ -46,12 +49,13 @@ impl FilterCheckboxState<'_> {
     }
 }
 
-/// Checkbox with _four_ states (check, X, dash, empty), an optional RGB color,
-/// and a label.
+/// Checkbox with _four_ states (check, X, dash, empty), an optional colored
+/// rectangle background, and a label.
 pub struct FilterCheckbox<'a> {
     allowed_states: FilterCheckboxAllowedStates,
     state: FilterCheckboxState<'a>,
     color: Option<egui::Color32>,
+    color_label_width: f32,
     text: egui::WidgetText,
     indent: bool,
 }
@@ -66,13 +70,16 @@ impl<'a> FilterCheckbox<'a> {
             allowed_states,
             state: state.into(),
             color: None,
+            color_label_width: 0.0,
             text: text.into(),
             indent: false,
         }
     }
-    /// Adds a color display to the checkbox.
-    pub fn color(mut self, color: egui::Color32) -> Self {
+    /// Renders the checkbox inside a colored rectangle. The rectangle is sized
+    /// to fit a label of `label_width` pixels.
+    pub fn color(mut self, color: egui::Color32, label_width: f32) -> Self {
         self.color = Some(color);
+        self.color_label_width = label_width;
         self
     }
     /// Indents the checkbox.
@@ -87,9 +94,8 @@ impl egui::Widget for FilterCheckbox<'_> {
         let spacing = ui.spacing();
         let indent = if self.indent { spacing.indent } else { 0.0 };
         let icon_width = spacing.icon_width;
-        let color_spacing = spacing.item_spacing.x;
-        let color_size = egui::vec2(spacing.icon_width * 1.5, spacing.icon_width);
         let label_spacing = spacing.icon_spacing;
+        let interact_size = spacing.interact_size;
 
         // stolen from egui internals to be consistent with `ui.checkbox()`
         let checkbox_corner_radius = ui
@@ -97,26 +103,45 @@ impl egui::Widget for FilterCheckbox<'_> {
             .widgets
             .active
             .corner_radius
-            .at_most((0.3 * spacing.icon_width).round() as u8);
+            .at_most((0.3 * icon_width).round() as u8);
 
-        let mut width = indent + icon_width + label_spacing;
-        if self.color.is_some() {
-            width += color_size.x + color_spacing;
-        }
+        let is_colored_rect = self.color.is_some();
         let text_is_empty = self.text.is_empty();
-        let wrap_width = ui.available_width() - width;
-        let wrap_mode = Some(egui::TextWrapMode::Wrap);
-        let galley = self
-            .text
-            .into_galley(ui, wrap_mode, wrap_width, egui::TextStyle::Button);
-        let text_width = galley.size().x;
-        width += text_width;
-        let height = f32::max(icon_width, galley.size().y);
+        let galley = if is_colored_rect {
+            self.text.into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            )
+        } else {
+            let non_text_width = indent + icon_width + label_spacing;
+            let wrap_width = ui.available_width() - non_text_width;
+            self.text.into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                wrap_width,
+                egui::TextStyle::Button,
+            )
+        };
 
-        let desired_size = if self.color.is_none() && text_is_empty {
+        let width = indent + icon_width + label_spacing + galley.size().x;
+        let height = f32::max(icon_width, galley.size().y);
+        let desired_size = if is_colored_rect {
+            let min_width = interact_size.x * 1.5;
+            egui::vec2(
+                indent
+                    + (icon_width
+                        + label_spacing
+                        + self.color_label_width
+                        + 2.0 * COLOR_RECT_PADDING.x)
+                        .at_least(min_width),
+                interact_size.y.max(icon_width + 2.0 * COLOR_RECT_PADDING.y),
+            )
+        } else if text_is_empty {
             egui::Vec2::new(width, icon_width)
         } else {
-            egui::Vec2::new(width, height).at_least(spacing.interact_size)
+            egui::Vec2::new(width, height).at_least(interact_size)
         };
 
         let (mut rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
@@ -140,86 +165,97 @@ impl egui::Widget for FilterCheckbox<'_> {
 
         if ui.is_rect_visible(rect) {
             rect.min.x += indent;
-
-            // Icon
             let visuals = ui.style().interact(&response);
-            let (small_icon_rect, big_icon_rect) = ui.spacing().icon_rectangles(rect);
-            ui.painter().add(egui::epaint::RectShape::new(
-                big_icon_rect.expand(visuals.expansion),
-                checkbox_corner_radius,
-                visuals.bg_fill,
-                visuals.bg_stroke,
-                egui::StrokeKind::Outside,
-            ));
-            match self.state {
-                // Horizontal line
-                FilterCheckboxState::Mixed => {
-                    ui.painter().add(egui::Shape::hline(
-                        small_icon_rect.x_range(),
-                        small_icon_rect.center().y,
-                        visuals.fg_stroke,
-                    ));
-                }
 
-                // Blank
-                FilterCheckboxState::Coherent(None) => (),
-
-                // Check
-                FilterCheckboxState::Coherent(Some(true)) => {
-                    ui.painter().add(egui::Shape::line(
-                        vec![
-                            egui::pos2(small_icon_rect.left(), small_icon_rect.center().y),
-                            egui::pos2(small_icon_rect.center().x, small_icon_rect.bottom()),
-                            egui::pos2(small_icon_rect.right(), small_icon_rect.top()),
-                        ],
-                        visuals.fg_stroke,
-                    ));
-                }
-
-                // X
-                FilterCheckboxState::Coherent(Some(false)) => {
-                    ui.painter().add(egui::Shape::line_segment(
-                        [small_icon_rect.left_top(), small_icon_rect.right_bottom()],
-                        visuals.fg_stroke,
-                    ));
-                    ui.painter().add(egui::Shape::line_segment(
-                        [small_icon_rect.left_bottom(), small_icon_rect.right_top()],
-                        visuals.fg_stroke,
-                    ));
-                }
-            }
-
-            let mut x = rect.min.x + icon_width;
-
-            // Color
+            let inner_rect;
+            let text_color;
+            let checkbox_bg_opacity;
             if let Some(color) = self.color {
-                x += color_spacing;
-
-                let color_pos = egui::pos2(x, rect.center().y - 0.5 * color_size.y);
-                let color_rect =
-                    egui::Rect::from_min_size(color_pos, color_size).expand(visuals.expansion);
-
-                ui.painter().rect(
-                    color_rect,
-                    3.0,
-                    color,
+                // Colored rectangle, similar to color palette UI
+                let outer_rect = rect.expand(visuals.expansion);
+                let corner_radius = ui.visuals().widgets.active.corner_radius;
+                ui.painter().rect_filled(outer_rect, corner_radius, color);
+                ui.painter().rect_stroke(
+                    outer_rect,
+                    visuals.corner_radius,
                     (2.0, visuals.bg_fill),
                     egui::StrokeKind::Outside,
                 );
 
-                x += color_size.x;
+                text_color = crate::util::contrasting_text_color(color);
+                inner_rect = rect.shrink2(COLOR_RECT_PADDING);
+                checkbox_bg_opacity = 0.75;
+            } else {
+                text_color = visuals.text_color();
+                inner_rect = rect;
+                checkbox_bg_opacity = 1.0;
             }
 
-            x += label_spacing;
+            // Checkbox
+            let (glyph_rect, big_icon_rect) = ui.spacing().icon_rectangles(inner_rect);
+            ui.painter().add(egui::epaint::RectShape::new(
+                big_icon_rect.expand(visuals.expansion),
+                checkbox_corner_radius,
+                visuals.bg_fill.gamma_multiply(checkbox_bg_opacity),
+                visuals.bg_stroke,
+                egui::StrokeKind::Outside,
+            ));
+            paint_checkbox_glyph(ui.painter(), &self.state, glyph_rect, visuals.fg_stroke);
 
             // Label
-            let text_pos = egui::pos2(x, rect.center().y - 0.5 * galley.size().y);
-            ui.painter().galley(text_pos, galley, visuals.text_color());
-
-            // `egui::Checkbox` has special handling for checkboxes without a
-            // label, but we don't bother.
+            let text_pos = egui::pos2(
+                inner_rect.left() + icon_width + label_spacing,
+                inner_rect.center().y - 0.5 * galley.size().y,
+            );
+            ui.painter().galley(text_pos, galley, text_color);
         }
 
         response
+    }
+}
+
+/// Paints the check, X, or mixed glyph inside the checkbox.
+fn paint_checkbox_glyph(
+    painter: &egui::Painter,
+    state: &FilterCheckboxState<'_>,
+    glyph_rect: egui::Rect,
+    stroke: egui::Stroke,
+) {
+    match state {
+        // Horizontal line
+        FilterCheckboxState::Mixed => {
+            painter.add(egui::Shape::hline(
+                glyph_rect.x_range(),
+                glyph_rect.center().y,
+                stroke,
+            ));
+        }
+
+        // Blank
+        FilterCheckboxState::Coherent(None) => (),
+
+        // Check
+        FilterCheckboxState::Coherent(Some(true)) => {
+            painter.add(egui::Shape::line(
+                vec![
+                    egui::pos2(glyph_rect.left(), glyph_rect.center().y),
+                    egui::pos2(glyph_rect.center().x, glyph_rect.bottom()),
+                    egui::pos2(glyph_rect.right(), glyph_rect.top()),
+                ],
+                stroke,
+            ));
+        }
+
+        // X
+        FilterCheckboxState::Coherent(Some(false)) => {
+            painter.add(egui::Shape::line_segment(
+                [glyph_rect.left_top(), glyph_rect.right_bottom()],
+                stroke,
+            ));
+            painter.add(egui::Shape::line_segment(
+                [glyph_rect.left_bottom(), glyph_rect.right_top()],
+                stroke,
+            ));
+        }
     }
 }

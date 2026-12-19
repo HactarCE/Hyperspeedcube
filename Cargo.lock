@@ -2761,9 +2761,9 @@ dependencies = [
 
 [[package]]
 name = "hcegui"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95c1543989175a3f209515ddfd2d74b4a33e9936ecceec109bc956391871c1d1"
+checksum = "2a465f71ff7816fe785064d5ff33d73b1a86a47685c1bdc2398743d5d13c9888"
 dependencies = [
  "egui",
  "egui_extras",
