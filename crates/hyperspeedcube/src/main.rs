@@ -18,6 +18,9 @@ mod locales;
 mod update_check;
 mod util;
 
+#[cfg(test)]
+mod ui_screenshot;
+
 pub use gui::about_text;
 
 /// Strings for the current locale.
