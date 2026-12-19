@@ -137,3 +137,36 @@ macro_rules! enum_combobox {
         }
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combo_box_width_fits_widest_option_regardless_of_selection() {
+        let options = ["A", "AAAAAA", "AAAAAAAAAAAAAAAA"];
+        let mut widths = vec![];
+        for selected in options {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(400.0, 100.0))
+                .with_accessibility_check(false)
+                .build_ui_state(
+                    |ui, (selected, width): &mut (String, f32)| {
+                        let r = ui.add(FancyComboBox::new_strings(
+                            "combo",
+                            selected,
+                            options.iter(),
+                        ));
+                        *width = r.rect.width();
+                    },
+                    (selected.to_string(), 0.0),
+                );
+            harness.step();
+            widths.push(harness.state().1);
+        }
+        assert!(
+            widths.windows(2).all(|w| w[0] == w[1]),
+            "width changed with selection: {widths:?}",
+        );
+    }
+}

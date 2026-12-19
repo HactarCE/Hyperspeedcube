@@ -87,15 +87,9 @@ impl ComboBoxExt for egui::ComboBox<'_> {
             .reduce(f32::max)
             .unwrap_or(0.0);
 
-        let mut desired_width = text_width
-            + spacing.item_spacing.x
-            + f32::max(
-                spacing.icon_width,
-                spacing.window_margin.left as f32
-                    + spacing.scroll.bar_width
-                    + spacing.window_margin.right as f32
-                    + 1.0, // not sure why, but text wraps without the +1.0
-            );
+        let button_frame_margin = egui::Margin::from(spacing.button_padding).sum();
+        let mut desired_width =
+            text_width + spacing.icon_spacing + spacing.icon_width + button_frame_margin.x;
 
         if ui.layout().horizontal_justify() {
             desired_width = desired_width.at_least(ui.available_width() - spacing.item_spacing.x);
