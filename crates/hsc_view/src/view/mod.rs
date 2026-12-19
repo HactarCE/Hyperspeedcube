@@ -165,12 +165,12 @@ impl PuzzleView {
 
         // Iterate in an order such that later rules override earlier ones.
         for rule in rules.rev() {
-            let surfaces = rule.set.eval(&puzzle);
+            let surfaces = rule.eval(&puzzle);
             self.styles.set_base_styles(&surfaces, rule.style.clone());
         }
 
         for rule in self.filters.iter_enabled_rules().rev() {
-            let surfaces = rule.set.eval(&puzzle);
+            let surfaces = rule.eval(&puzzle);
             self.styles.set_base_styles(&surfaces, rule.style.clone());
         }
 

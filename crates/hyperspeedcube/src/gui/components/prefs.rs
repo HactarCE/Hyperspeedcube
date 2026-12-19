@@ -324,11 +324,11 @@ impl<T> PrefsUi<'_, T> {
                             options.push((option, l.rainbow.into()));
                         }
 
-                        let r = ui.add(crate::gui::components::FancyComboBox {
-                            combo_box: egui::ComboBox::from_id_salt(unique_id!(id)),
-                            selected: value,
+                        let r = ui.add(crate::gui::components::FancyComboBox::new(
+                            unique_id!(id),
+                            value,
                             options,
-                        });
+                        ));
                         changed |= r.changed();
 
                         if let Some(StyleColorMode::FixedColor { color }) = value {
@@ -402,12 +402,12 @@ impl<T> PrefsUi<'_, T> {
                     let mut changed = false;
 
                     let mut r = egui::ComboBox::from_id_salt(id_salt)
-                        .width_to_fit(
+                        .width(crate::gui::util::combobox_width_to_fit(
                             ui,
                             InterpolateFn::VARIANTS
                                 .iter()
                                 .map(|f| get_strings(*f).label),
-                        )
+                        ))
                         .selected_text(get_strings(*value).label)
                         .show_ui(ui, |ui| {
                             for &f in InterpolateFn::VARIANTS {

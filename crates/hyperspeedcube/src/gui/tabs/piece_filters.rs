@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use egui::NumExt;
 use hcegui::dnd::Dnd;
 use hcegui::mdi::IconButton;
+use hsc_draw::StyleMask;
 use hsc_prefs::{
-    ColorScheme, FilterCheckboxes, FilterExpr, FilterPieceSet, FilterPreset, FilterPresetName,
-    FilterPresetRef, FilterRule, FilterSeqPreset, Preferences, PresetRef, PresetsList,
-    PuzzleFilterPreferences,
+    ColorScheme, FilterCheckboxes, FilterExpr, FilterPreset, FilterPresetName, FilterPresetRef,
+    FilterRule, FilterSeqPreset, Preferences, PresetRef, PresetsList, PuzzleFilterPreferences,
 };
 use hsc_view::{PuzzleFiltersState, PuzzleView};
 use hyperpuzzle::prelude::*;
@@ -25,7 +26,8 @@ use crate::gui::markdown::{md, md_inline};
 use crate::gui::util::text_width;
 
 const PRESET_LIST_MIN_WIDTH: f32 = 250.0;
-const CURRENT_PRESET_MIN_WIDTH: f32 = 350.0;
+const CURRENT_PRESET_MIN_WIDTH: f32 = 200.0;
+const N_PIECES_COMPACT_WIDTH_CUTOFF: f32 = 350.0;
 
 // TODO: factor out this (and `ColorsTab` and `DevToolsTab`)
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
@@ -663,115 +665,134 @@ fn show_current_filter_preset_ui_contents(
             let mut dnd = Dnd::new(ui, unique_id!());
             let is_any_dragging = dnd.is_dragging();
 
-            let mut remaining_pieces = PieceMask::new_full(puz.pieces.len());
+            let show_compact_text = ui.available_width() < N_PIECES_COMPACT_WIDTH_CUTOFF;
+
             let mut to_delete = None;
 
-            let rules_iter = current.inner.rules.iter_mut().enumerate();
-            let rules_iter: Box<dyn Iterator<Item = (usize, &mut FilterRule)>> =
-                match prefs.interaction.reverse_filter_rules {
-                    true => Box::new(rules_iter.rev()),
-                    false => Box::new(rules_iter),
+            let mut rules: Vec<(usize, &mut FilterRule)> =
+                current.inner.rules.iter_mut().enumerate().collect();
+            let masks = rules.iter().map(|(_, rule)| rule.eval(&puz)).collect_vec();
+            if prefs.interaction.reverse_filter_rules {
+                rules.reverse();
+            }
+
+            let count_pieces = masks.iter().all(|m| m.is_simple_piece_mask(&puz));
+
+            let mut remaining = StyleMask::new_full(&puz);
+
+            let mut is_first = true;
+            for (i, rule) in rules {
+                let rule_mask = &masks[i]; // pieces this rule could affect
+                let affected = remaining.clone() & &masks[i]; // pieces this rule actually affects in context
+                let affected_count = if count_pieces {
+                    affected.piece_internals.len()
+                } else {
+                    affected.stickers.len()
                 };
 
-            for (i, rule) in rules_iter {
-                // TODO: this needs some other way to articulate how many
-                //       pieces/stickers/internal surfaces are selected
-                let these_pieces = rule.set.eval(&puz).piece_mask(&puz);
-
-                let affected_piece_count = (remaining_pieces.clone() & &these_pieces).len();
                 if rule.enabled {
-                    remaining_pieces &= !&these_pieces;
+                    remaining &= &masks[i].complement();
                 }
 
                 dnd.reorderable_with_handle(ui, i, |ui, _| {
                     ui.vertical(|ui| {
-                        // TODO: it would be better to show the frame on
-                        // just the collapsing headers we want, but then
-                        // they aren't horizontally justified. This
-                        // seems to be a bug in egui.
-                        ui.visuals_mut().collapsing_header_frame = true;
-                        ui.horizontal(|ui| {
-                            // TODO: singular vs. plural
-                            let n = affected_piece_count.to_string();
-                            let r = ui.checkbox(
-                                &mut rule.enabled,
-                                md_inline(ui, L.piece_filters.show_n_pieces_with_style.with(&n)),
-                            );
-                            changed |= r.changed();
-
-                            let r = &ui.add(FancyComboBox::new(
-                                unique_id!(i),
-                                &mut rule.style,
-                                &style_options,
-                            ));
-                            changed |= r.changed();
-                        });
-                        let previous_rule_piece_count = these_pieces.len() - affected_piece_count;
-                        if previous_rule_piece_count > 0 {
-                            // TODO: singular vs. plural
-                            let n = previous_rule_piece_count.to_string();
-                            if prefs.interaction.reverse_filter_rules {
-                                md(ui, L.piece_filters.n_override_previous_rule.with(&n));
-                            } else {
-                                md(ui, L.piece_filters.n_match_previous_rule.with(&n));
-                            }
-                        }
-
-                        match &mut rule.set {
-                            FilterPieceSet::Expr(expr) => {
-                                let r = show_filter_expr_ui(ui, i, expr, &puz);
+                        egui::Sides::new().shrink_left().show(
+                            ui,
+                            |ui| {
+                                let n = affected_count;
+                                let l = L.piece_filters.show;
+                                let object_str = if count_pieces {
+                                    l.n_pieces_object.with(n)
+                                } else {
+                                    l.n_stickers_object.with(n)
+                                };
+                                let checkbox_str = if show_compact_text {
+                                    object_str
+                                } else {
+                                    l.with_style.with(&object_str).into()
+                                };
+                                let r = ui.checkbox(&mut rule.enabled, md_inline(ui, checkbox_str));
                                 changed |= r.changed();
-                                r.context_menu(|ui| {
-                                    // Reborrow to appease borrow checker.
-                                    let FilterPieceSet::Expr(expr) = &rule.set else {
-                                        unreachable!()
-                                    };
 
-                                    let parsed =
-                                        expr.parse::<FilterExpr>().unwrap_or_else(|e: !| e); // TODO: .into_ok()
-                                    let checkboxes =
-                                        FilterCheckboxes::from_filter_expr(&parsed, &*puz);
-                                    ui.add_enabled_ui(checkboxes.is_some(), |ui| {
-                                        if ui
-                                            .button(L.piece_filters.convert_to_checkboxes_rule)
-                                            .clicked()
-                                            && let Some(checkboxes) = checkboxes
-                                        {
-                                            changed = true;
-                                            rule.set = FilterPieceSet::Checkboxes(checkboxes);
-                                        }
-                                    });
-                                });
-                            }
-                            FilterPieceSet::Checkboxes(checkboxes) => {
-                                let expr_string = checkboxes.to_string(&*puz);
-                                let r = egui::CollapsingHeader::new(&expr_string)
-                                    .id_salt(unique_id!(i))
-                                    // TODO: default open when created, but not when reordered
-                                    .open(is_any_dragging.then_some(false)) // TODO: reopen?
-                                    .show_unindented(ui, |ui| {
-                                        ui.visuals_mut().collapsing_header_frame = false;
-                                        show_filter_checkboxes_ui(
-                                            i,
-                                            ui,
-                                            checkboxes,
-                                            &puz,
-                                            &view.colors.value,
-                                            prefs,
-                                            &mut changed,
-                                        );
-                                    });
-                                r.header_response.context_menu(|ui| {
-                                    if ui.button(L.piece_filters.convert_to_text_rule).clicked() {
-                                        changed = true;
-                                        rule.set = FilterPieceSet::Expr(expr_string);
-                                    }
-                                });
+                                let r = &ui.add(
+                                    FancyComboBox::new(
+                                        unique_id!(i),
+                                        &mut rule.style,
+                                        &style_options,
+                                    )
+                                    .autofit(false)
+                                    .max_width(ui.available_width()),
+                                );
+                                changed |= r.changed();
+                            },
+                            |ui| {
+                                if ui.button(mdi!(ui, TRASH_CAN_OUTLINE)).clicked() {
+                                    to_delete = Some(i);
+                                }
+                            },
+                        );
+                        let previous_rule_count = if count_pieces {
+                            rule_mask.piece_internals.len() - affected.piece_internals.len()
+                        } else {
+                            rule_mask.stickers.len() - affected.stickers.len()
+                        };
+                        if !std::mem::take(&mut is_first) {
+                            let n = previous_rule_count;
+                            let l = L.piece_filters.previous;
+                            let object_str = if count_pieces {
+                                l.n_pieces_object.with(n)
+                            } else {
+                                l.n_stickers_object.with(n)
+                            };
+                            if prefs.interaction.reverse_filter_rules {
+                                md(ui, l.override_rule.with(&object_str));
+                            } else {
+                                md(ui, l.match_rule.with(&object_str));
                             }
                         }
 
-                        if ui.button(L.piece_filters.delete_rule).clicked() {
-                            to_delete = Some(i);
+                        let r = show_filter_expr_ui(ui, i, &mut rule.expr, &puz);
+                        if r.changed() {
+                            changed = true;
+                            rule.update_checkboxes_from_expr();
+                        }
+
+                        let has_checkboxes = rule.as_checkboxes(&*puz).is_some();
+                        let show_checkboxes = if has_checkboxes {
+                            &mut rule.show_checkboxes
+                        } else {
+                            &mut false
+                        };
+                        ui.add_enabled_ui(has_checkboxes, |ui| {
+                            ui.toggle_value(
+                                show_checkboxes,
+                                (
+                                    mdi!(ui, CHECKBOX_MULTIPLE_MARKED_OUTLINE),
+                                    L.piece_filters.checkboxes.show,
+                                ),
+                            )
+                            .on_disabled_hover_text(
+                                L.piece_filters.cannot_be_expressed_as_checkboxes,
+                            )
+                        });
+
+                        if *show_checkboxes && !is_any_dragging {
+                            let mut checkboxes_changed = false;
+                            if let Some(checkboxes) = rule.as_checkboxes(&*puz) {
+                                show_filter_checkboxes_ui(
+                                    i,
+                                    ui,
+                                    checkboxes,
+                                    &puz,
+                                    &view.colors.value,
+                                    prefs,
+                                    &mut checkboxes_changed,
+                                );
+                            }
+                            if checkboxes_changed {
+                                changed = true;
+                                rule.update_expr_from_checkboxes(&*puz);
+                            }
                         }
 
                         ui.add_space(ui.spacing().item_spacing.y * 2.0);
@@ -790,22 +811,27 @@ fn show_current_filter_preset_ui_contents(
             }
 
             ui.horizontal_wrapped(|ui| {
-                if ui.button(L.piece_filters.add_checkboxes_rule).clicked() {
+                if ui
+                    .button((mdi!(ui, PLUS), L.piece_filters.add_rule))
+                    .clicked()
+                {
                     changed = true;
-                    current.inner.rules.push(FilterRule::new_checkboxes());
-                }
-                if ui.button(L.piece_filters.add_text_rule).clicked() {
-                    changed = true;
-                    current.inner.rules.push(FilterRule::new_expr());
+                    current.inner.rules.push(FilterRule::new());
                 }
             });
 
             ui.separator();
 
             if view.filters.base.as_ref().is_some_and(|r| r.seq.is_some()) {
+                let l = L.piece_filters.show_remaining;
+                let object_str = if count_pieces {
+                    l.targets.pieces
+                } else {
+                    l.targets.stickers
+                };
                 let r = ui.checkbox(
                     &mut current.include_previous,
-                    L.piece_filters.show_remaining_pieces_with_previous_filter,
+                    l.with_previous_filter.with(object_str),
                 );
                 if r.clicked() {
                     changed = true;
@@ -824,12 +850,26 @@ fn show_current_filter_preset_ui_contents(
             }
             ui.scope_builder(ui_builder, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(L.piece_filters.show_remaining_pieces_with_style);
-                    let r = ui.add(FancyComboBox {
-                        combo_box: egui::ComboBox::from_id_salt(unique_id!()),
-                        selected: &mut current.inner.fallback_style,
-                        options: style_options.clone(),
+                    let l = L.piece_filters.show_remaining;
+                    let object_str = if count_pieces {
+                        l.targets.pieces
+                    } else {
+                        l.targets.stickers
+                    };
+                    ui.label(if show_compact_text {
+                        l.with_style_compact.with(object_str)
+                    } else {
+                        l.with_style.with(object_str)
                     });
+                    let r = ui.add(
+                        FancyComboBox::new(
+                            unique_id!(),
+                            &mut current.inner.fallback_style,
+                            style_options.clone(),
+                        )
+                        .autofit(false)
+                        .max_width(ui.available_width()),
+                    );
                     changed |= r.changed();
                 });
             });
@@ -912,7 +952,7 @@ fn show_filter_checkboxes_ui(
             let r = ui.add(FilterCheckbox::new(
                 allowed_states,
                 common_state.as_mut(),
-                L.piece_filters.colors,
+                L.piece_filters.checkboxes.colors,
             ));
             *changed |= r.changed();
             if r.changed() {
@@ -965,7 +1005,7 @@ fn show_filter_checkboxes_ui(
     show_piece_type_hierarchy(
         unique_id!(&id),
         ui,
-        L.piece_filters.piece_types,
+        L.piece_filters.checkboxes.piece_types,
         &puzzle.piece_type_hierarchy,
         &mut filters.piece_types,
         true,

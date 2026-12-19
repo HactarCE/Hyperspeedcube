@@ -173,13 +173,13 @@ impl StyleMask {
             piece_internals: !&self.piece_internals,
         }
     }
-    /// Returns the set of pieces with at least one selected surface.
-    pub fn piece_mask(&self, puz: &Puzzle) -> PieceMask {
-        let mut pieces = self.piece_internals.clone();
-        for sticker in self.stickers.iter() {
-            pieces.insert(puz.stickers[sticker].piece);
-        }
-        pieces
+
+    /// Returns whether the mask can be losslessly represented as a set of
+    /// pieces rather than a set of surfaces.
+    pub fn is_simple_piece_mask(&self, puz: &Puzzle) -> bool {
+        puz.stickers.iter().all(|(sticker, sticker_info)| {
+            self.stickers.contains(sticker) == self.piece_internals.contains(sticker_info.piece)
+        })
     }
 }
 

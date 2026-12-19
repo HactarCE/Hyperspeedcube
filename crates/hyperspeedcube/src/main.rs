@@ -15,6 +15,7 @@ mod commands;
 mod gui;
 mod leaderboards;
 mod locales;
+mod locales_impl;
 mod update_check;
 mod util;
 

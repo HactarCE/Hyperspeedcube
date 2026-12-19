@@ -2,6 +2,8 @@ use std::any::Any;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
+use egui::NumExt;
+
 /// Returns a globally-unique but layout-unstable ID.
 ///
 /// It is safe to use this ID for widgets that store ephemeral state that does
@@ -260,3 +262,38 @@ pub const MDI_STYLE_ICON_ROTATE_SQUARE: (&str, &str) = (
     "ROTATE_SQUARE.svg",
     "M 12 3 L 11 3.0605469 L 11 5.0800781 L 12 5 C 15.31 5 18 7.69 18 11 L 15 11 L 19 15 L 23 11 L 20 11 C 20 6.58 16.42 3 12 3 z M 5 9 C 3.9 9 3 9.9 3 11 L 3 18 C 3 19.11 3.9 20 5 20 L 12 20 C 13.11 20 14 19.11 14 18 L 14 11 C 14 9.8900001 13.11 9 12 9 L 5 9 z M 5 11 L 12 11 L 12 18 L 5 18 L 5 11 z",
 );
+
+pub fn combobox_width_to_fit(
+    ui: &egui::Ui,
+    options: impl IntoIterator<Item = impl Into<egui::WidgetText>>,
+) -> f32 {
+    let spacing = ui.spacing();
+
+    let text_width = options
+        .into_iter()
+        .map(|option| {
+            let wrap_mode = Some(egui::TextWrapMode::Extend);
+            let wrap_width = f32::INFINITY;
+            option
+                .into()
+                .into_galley(ui, wrap_mode, wrap_width, egui::TextStyle::Button)
+                .size()
+                .x
+        })
+        .reduce(f32::max)
+        .unwrap_or(0.0);
+
+    let mut desired_width = text_width + combobox_non_text_width(ui);
+
+    if ui.layout().horizontal_justify() {
+        desired_width = desired_width.at_least(ui.available_width() - spacing.item_spacing.x);
+    }
+
+    desired_width.at_least(spacing.interact_size.x - spacing.item_spacing.x)
+}
+
+pub fn combobox_non_text_width(ui: &egui::Ui) -> f32 {
+    let spacing = ui.spacing();
+    let button_frame_margin = egui::Margin::from(spacing.button_padding).sum();
+    spacing.icon_spacing + spacing.icon_width + button_frame_margin.x
+}

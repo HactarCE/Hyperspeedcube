@@ -6,7 +6,6 @@ use std::sync::Arc;
 use hypuz_core::prelude::*;
 use itertools::Itertools;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 mod checkboxes;
 mod expr;
@@ -336,18 +335,32 @@ impl FilterPreset {
     }
     pub fn new_with_single_rule(fallback_style: Option<PresetRef>) -> Self {
         Self {
-            rules: vec![FilterRule::new_checkboxes()],
+            rules: vec![FilterRule::new()],
             fallback_style,
         }
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone)]
 pub struct FilterRule {
     pub enabled: bool,
     pub style: Option<PresetRef>,
-    pub set: FilterPieceSet,
+    /// Filter expression representing the set of affected surfaces.
+    ///
+    /// If this is modified, you **must** call
+    /// [`Self::update_checkboxes_from_expr()`].
+    pub expr: String,
+    /// Cached checkbox representation of `expr`.
+    cached_checkboxes: CachedFilterCheckboxes,
+    /// Whether to show checkboxes if possible (defaults to `true`).
+    pub show_checkboxes: bool,
 }
+impl PartialEq for FilterRule {
+    fn eq(&self, other: &Self) -> bool {
+        self.enabled == other.enabled && self.style == other.style && self.expr == other.expr
+    }
+}
+impl Eq for FilterRule {}
 impl schema::PrefsConvert for FilterRule {
     type DeserContext = PresetsList<PieceStyle>;
     type SerdeFormat = schema::latest::FilterRule;
@@ -356,75 +369,101 @@ impl schema::PrefsConvert for FilterRule {
         let Self {
             enabled,
             style,
-            set,
+            expr,
+            cached_checkboxes: _,
+            show_checkboxes: _,
         } = self;
 
         schema::latest::FilterRule {
             enabled: *enabled,
             style: style.as_ref().map(|p| p.name()),
-            set: set.to_serde(),
+            expr: expr.clone(),
         }
     }
     fn reload_from_serde(&mut self, ctx: &Self::DeserContext, value: Self::SerdeFormat) {
         let schema::latest::FilterRule {
             enabled,
             style,
-            set,
+            expr,
         } = value;
 
         self.enabled = enabled;
         self.style = style.map(|s| ctx.new_ref(&s));
-        self.set = FilterPieceSet::from_serde(&(), set);
-        if let FilterPieceSet::Checkboxes(checkboxes) = &mut self.set {
-            checkboxes.normalize();
-        }
+        self.expr = expr;
+        self.cached_checkboxes = CachedFilterCheckboxes::Uncomputed;
     }
 }
 impl FilterRule {
-    pub fn new_checkboxes() -> Self {
+    /// Constructs a new empty enabled rule.
+    pub fn new() -> Self {
         Self {
             enabled: true,
             style: None,
-            set: FilterPieceSet::Checkboxes(FilterCheckboxes::default()),
+            expr: FilterExpr::All.to_string(),
+            cached_checkboxes: CachedFilterCheckboxes::Uncomputed,
+            show_checkboxes: true,
         }
     }
-    pub fn new_expr() -> Self {
-        Self {
-            enabled: true,
-            style: None,
-            set: FilterPieceSet::default(),
-        }
-    }
-}
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(untagged)]
-pub enum FilterPieceSet {
-    Expr(String),
-    Checkboxes(FilterCheckboxes),
-}
-impl Default for FilterPieceSet {
-    fn default() -> Self {
-        Self::Expr(FilterExpr::All.to_string())
-    }
-}
-impl FilterPieceSet {
     pub fn eval(&self, puz: &Puzzle) -> StyleMask {
-        match self {
-            Self::Expr(expr) => expr
-                .parse::<FilterExpr>()
-                .unwrap_or_else(|e: !| e) // TODO: .into_ok()
-                .eval(puz),
-            Self::Checkboxes(checkboxes) => checkboxes.eval(puz),
+        self.expr
+            .parse::<FilterExpr>()
+            .unwrap_or_else(|e: !| e) // TODO: .into_ok()
+            .eval(puz)
+    }
+
+    /// Marks the checkboxes as needing to be recomputed from the filter
+    /// expression.
+    pub fn update_checkboxes_from_expr(&mut self) {
+        self.cached_checkboxes = CachedFilterCheckboxes::Uncomputed;
+    }
+    /// Updates the filter expression to match the checkboxes.
+    pub fn update_expr_from_checkboxes(&mut self, ctx: &impl FilterCheckboxesCtx) {
+        if let CachedFilterCheckboxes::Cached(checkboxes) = &self.cached_checkboxes {
+            self.expr = checkboxes.to_string(ctx);
         }
     }
 
-    pub fn to_string(&self, ctx: &impl FilterCheckboxesCtx) -> String {
-        match self {
-            Self::Expr(expr) => expr.to_string(),
-            Self::Checkboxes(checkboxes) => checkboxes.to_string(ctx),
+    /// Recomputes the cached checkboxes if they have not been computed yet.
+    fn ensure_checkboxes_computed(&mut self, ctx: &impl FilterCheckboxesCtx) {
+        if matches!(self.cached_checkboxes, CachedFilterCheckboxes::Uncomputed) {
+            let expr = self.expr.parse().unwrap_or_else(|e: !| e); // TODO: .into_ok()
+            self.cached_checkboxes = match FilterCheckboxes::from_filter_expr(&expr, ctx) {
+                Some(checkboxes) => CachedFilterCheckboxes::Cached(checkboxes),
+                None => CachedFilterCheckboxes::InvalidAsCheckboxes,
+            };
         }
     }
+
+    /// Returns the filter expression as checkboxes, if the expression can be
+    /// represented as checkboxes.
+    ///
+    /// If this is modified, you **must** call
+    /// [`Self::update_expr_from_checkboxes()`].
+    pub fn as_checkboxes(
+        &mut self,
+        ctx: &impl FilterCheckboxesCtx,
+    ) -> Option<&mut FilterCheckboxes> {
+        self.ensure_checkboxes_computed(ctx);
+        match &mut self.cached_checkboxes {
+            CachedFilterCheckboxes::Cached(checkboxes) => Some(checkboxes),
+            CachedFilterCheckboxes::Uncomputed | CachedFilterCheckboxes::InvalidAsCheckboxes => {
+                None
+            }
+        }
+    }
+}
+
+/// Cached checkbox representation of a filter rule's expression text.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum CachedFilterCheckboxes {
+    /// Checkboxes have not been computed from the expression text yet.
+    #[default]
+    Uncomputed,
+    /// The expression text is equivalent to these checkboxes.
+    Cached(FilterCheckboxes),
+    /// The expression text cannot be represented as checkboxes.
+    InvalidAsCheckboxes,
 }
 
 #[cfg(test)]

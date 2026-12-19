@@ -807,19 +807,55 @@ piece_filters {
   ignore_previous "**Ignore** previous filter"
   include_previous "**Include** previous filter"
 
-  show_n_pieces_with_style "Show **{{n}}** pieces with style"
-  show_remaining_pieces_with_style "Show remaining pieces with style"
-  show_remaining_pieces_with_previous_filter "Show remaining pieces with previous filter"
-  n_match_previous_rule "(**{{n}}** pieces match a previous rule instead)"
-  n_override_previous_rule "(**{{n}}** pieces override a previous rule)"
-  convert_to_text_rule "Convert to text rule"
-  convert_to_checkboxes_rule "Convert to checkboxes rule"
-  delete_rule "Delete rule"
-  add_checkboxes_rule "Add filter rule using checkboxes"
-  add_text_rule "Add filter rule using text"
+  show {
+    with_style "Show {{target}} with style"
+    (Count)n_pieces_object {
+      zero "**0** pieces"
+      one "**1** piece"
+      many "**{{n}}** pieces"
+    }
+    (Count)n_stickers_object {
+      zero "**0** stickers"
+      one "**1** sticker"
+      many "**{{n}}** stickers"
+    }
+  }
 
-  colors "Colors"
-  piece_types "Piece types"
+  show_remaining {
+    with_style "Show remaining {{targets}} with style"
+    with_style_compact "Remaining {{targets}}"
+    with_previous_filter "Show remaining {{targets}} with previous filter"
+    targets {
+      pieces "pieces"
+      stickers "stickers"
+    }
+  }
+
+  previous {
+    match_rule "({{targets}} match a previous rule instead)"
+    override_rule "({{targets}} override a previous rule)"
+    (Count)n_pieces_object {
+      zero "**0** pieces"
+      one "**1** piece"
+      many "**{{n}}** pieces"
+    }
+    (Count)n_stickers_object {
+      zero "**0** stickers"
+      one "**1** sticker"
+      many "**{{n}}** stickers"
+    }
+  }
+
+  checkboxes {
+    show "Show checkboxes"
+    colors "Colors"
+    piece_types "Piece types"
+  }
+  cannot_be_expressed_as_checkboxes "This rule cannot be expressed using checkboxes."
+
+  delete_rule "Delete rule"
+
+  add_rule "Add filter rule"
 }
 
 puzzle_view {
@@ -1097,17 +1133,18 @@ help {
 
     Text rules use set operations to specify a set of surfaces:
 
-    - `R` is the set of stickers with color `R`.
-    - `'piece_type` is the set of all surfaces on pieces with type `piece_type`.
-    - `*` is the set of all surfaces.
-    - `!*` is the empty set.
-    - `$` is the set of all sticker surfaces.
-    - `[a]` is the set of all surfaces on pieces with at least one sticker in `a`.
-    - `{a}` is the set of all surfaces on pieces whose stickers are all in `a`.
-    - Ampersand `&` expresses set intersection.
-    - Pipe `|` expresses set union.
-    - Exclamation point `!` or tilde `~` expresses set complement.
-    - Parentheses `()` can be used for grouping.
+    - `R` = set of `R`-colored stickers
+    - `'center` = all surfaces on `'center` pieces
+    - `a & b` = intersection of sets `a` and `b`
+    - `a | b` = union of sets `a` and `b`
+    - `[a]` = all surfaces on pieces with _any_ sticker in `a` ("expand to touched")
+    - `{a}` = all surfaces on pieces whose stickers are _all_ in `a` ("restrict to covered")
+    - `(a)` = grouping
+    - `!a` = `~a` = complement of `a`
+    - `*` = all surfaces, including internal surfaces
+    - `$` = all sticker surfaces
+
+    The `~` and `!` operators bind tightest, then the `&` operator, then `|`. For example, `a | !b & c` is equivalent to `a | ((!b) & c)`.
   """
   piece_filter_presets """
     # Piece filter presets
@@ -1263,3 +1300,11 @@ eula """
 """
 
 eula_checkbox "I promise I am ok with bugs (and all the other stuff above)"
+
+count {
+  default {
+    zero "0"
+    one "1"
+    n "{{n}}"
+  }
+}

@@ -6,8 +6,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 pub use crate::{
-    AnimationPreferences, FilterPieceSet, ImageGeneratorPreferences, InfoPreferences,
-    InteractionPreferences, Layout, PieceStyle, StylePreferences, ViewPreferences,
+    AnimationPreferences, ImageGeneratorPreferences, InfoPreferences, InteractionPreferences,
+    Layout, PieceStyle, StylePreferences, ViewPreferences,
 };
 
 /// Preferences file version. This **MUST** be incremented whenever breaking
@@ -88,7 +88,7 @@ pub struct FilterPreset {
 pub struct FilterRule {
     pub enabled: bool,
     pub style: Option<String>,
-    pub set: FilterPieceSet,
+    pub expr: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]

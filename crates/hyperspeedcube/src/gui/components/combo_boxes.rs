@@ -1,17 +1,18 @@
 use std::borrow::Cow;
 
+use egui::NumExt;
 use itertools::Itertools;
 
 use crate::gui::ext::*;
 
-// TODO: wtf?
 const NONE_TEXT: &str = "-";
-const NONE_TOOLTIP: &str = "Use the current grip";
 
 pub struct FancyComboBox<'a, T> {
     pub combo_box: egui::ComboBox<'a>,
     pub selected: &'a mut T,
     pub options: Vec<(T, Cow<'a, str>)>,
+    pub autofit: bool,
+    pub max_width: f32,
 }
 impl<'a> FancyComboBox<'a, String> {
     pub fn new_strings<O: 'a + AsRef<str>>(
@@ -27,6 +28,8 @@ impl<'a> FancyComboBox<'a, String> {
                 .map(|s| s.as_ref())
                 .map(|s| (s.to_owned(), s.into()))
                 .collect(),
+            autofit: true,
+            max_width: f32::INFINITY,
         }
     }
 }
@@ -43,6 +46,8 @@ impl<'a, T: Clone> FancyComboBox<'a, T> {
             combo_box: egui::ComboBox::from_id_salt(id_salt),
             selected,
             options: Cow::into_owned(options.into()),
+            autofit: true,
+            max_width: f32::INFINITY,
         }
     }
 }
@@ -62,7 +67,19 @@ impl<'a> FancyComboBox<'a, Option<String>> {
             combo_box: egui::ComboBox::from_id_salt(id_salt),
             selected,
             options,
+            autofit: true,
+            max_width: f32::INFINITY,
         }
+    }
+}
+impl<T> FancyComboBox<'_, T> {
+    pub fn autofit(mut self, autofit: bool) -> Self {
+        self.autofit = autofit;
+        self
+    }
+    pub fn max_width(mut self, max_width: f32) -> Self {
+        self.max_width = max_width;
+        self
     }
 }
 impl<T: Clone + PartialEq> egui::Widget for FancyComboBox<'_, T> {
@@ -76,23 +93,33 @@ impl<T: Clone + PartialEq> egui::Widget for FancyComboBox<'_, T> {
             .map(|(_, string)| string.as_ref())
             .unwrap_or(crate::util::INVALID_STR);
 
-        let mut r = self
+        let mut combo_box = self
             .combo_box
             .selected_text(selected_text)
-            .width_to_fit(ui, self.options.iter().map(|(_, string)| string.as_ref()))
-            .show_ui(ui, |ui| {
-                for (opt, string) in &self.options {
-                    let is_selected = opt == self.selected;
-                    let mut r = ui.selectable_label(is_selected, string.as_ref());
-                    if string == NONE_TEXT {
-                        r = r.on_hover_explanation("", NONE_TOOLTIP);
-                    }
-                    if r.clicked() {
-                        *self.selected = opt.clone();
-                        changed = true;
-                    }
+            .wrap_mode(egui::TextWrapMode::Truncate);
+
+        let text_width = if self.autofit {
+            let options_strings = self.options.iter().map(|(_, s)| s.as_ref());
+            crate::gui::util::combobox_width_to_fit(ui, options_strings)
+        } else {
+            crate::gui::util::combobox_width_to_fit(ui, [selected_text])
+        };
+        let preferred_width = text_width.at_least(ui.spacing().combo_width);
+        let mut w = preferred_width.at_most(self.max_width);
+        if w < f32::INFINITY {
+            combo_box = combo_box.width(w)
+        }
+
+        let mut r = combo_box.show_ui(ui, |ui| {
+            for (opt, string) in &self.options {
+                let is_selected = opt == self.selected;
+                let mut r = ui.selectable_label(is_selected, string.as_ref());
+                if r.clicked() {
+                    *self.selected = opt.clone();
+                    changed = true;
                 }
-            });
+            }
+        });
 
         if changed {
             r.response.mark_changed();

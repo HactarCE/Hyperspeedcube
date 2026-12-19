@@ -32,3 +32,9 @@ struct "PresetActions" default=presets.default.actions {
   rename
   delete
 }
+
+struct "Count" default=count.default {
+  zero
+  one
+  many (str)"n"
+}
