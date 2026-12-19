@@ -43,13 +43,12 @@ mod tabs;
 mod temp_value;
 
 use parking_lot::Mutex;
-pub use tabs::{PuzzleWidget, Query, Tab, about_text};
+pub use tabs::{PuzzleWidget, Query, Tab, UtilityTab, about_text};
 pub use temp_value::{EguiOptionValue, EguiValue};
 
 use crate::L;
 pub use crate::app::App;
 use crate::gui::modals::SolveSummaryModal;
-use crate::gui::tabs::UtilityTab;
 use crate::gui::temp_value::EguiFlag;
 
 pub struct AppUi {

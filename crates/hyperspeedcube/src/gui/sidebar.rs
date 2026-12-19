@@ -61,7 +61,17 @@ pub fn show(app_ui: &mut AppUi, ui: &mut egui::Ui) {
         + PADDING
         + TEXT_END_PADDING;
 
-    let width_without_names = MDI_BIG + PADDING * 2.0;
+    // The panel reserves room for its separator line on the right, so include
+    // it in the width to keep the content area symmetric.
+    let separator_width = ui
+        .style()
+        .visuals
+        .widgets
+        .noninteractive
+        .bg_stroke
+        .width
+        .round();
+    let width_without_names = MDI_BIG + PADDING * 2.0 + separator_width;
 
     let show_sidebar = app_ui.sidebar_style.is_shown();
 
@@ -69,7 +79,12 @@ pub fn show(app_ui: &mut AppUi, ui: &mut egui::Ui) {
 
     // Compute animations even when sidebar is not shown.
     let show_labels = app_ui.sidebar_style == SidebarStyle::IconsAndText;
-    let mut show_labels_anim = ui.animate_bool(unique_id!(), show_labels);
+    let mut show_labels_anim = app_ui
+        .app
+        .animation_prefs
+        .value
+        .twist_interpolation
+        .interpolate(ui.animate_bool(unique_id!(), show_labels));
     if force_collapsed {
         show_labels_anim = 0.0;
     }
@@ -98,7 +113,7 @@ pub fn show(app_ui: &mut AppUi, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             let spacing = ui.spacing_mut();
             spacing.item_spacing = ITEM_SPACING;
-            spacing.button_padding.x = spacing.button_padding.y;
+            spacing.button_padding = egui::Vec2::ZERO;
             spacing.scroll = egui::style::ScrollStyle::solid();
             spacing.scroll.floating = true;
             spacing.scroll.floating_width = spacing.scroll.bar_width;
