@@ -92,7 +92,6 @@ pub(crate) fn parse_kdl_field_attrs(
     field_default: Option<FieldDefaultAttr>,
 ) -> syn::Result<KdlFieldAttrs> {
     let mut style = None;
-    let mut optional = false;
     let mut optional_span = None;
     let mut default_value = None;
     let mut proxy = None;
@@ -116,13 +115,12 @@ pub(crate) fn parse_kdl_field_attrs(
                 set_style(&mut style, KdlFieldStyle::Skip, span)?;
             }
             KdlAttr::Optional => {
-                if optional {
+                if optional_span.is_some() {
                     return Err(syn::Error::new(
                         span,
                         "duplicate #[kdl(optional)] attribute",
                     ));
                 }
-                optional = true;
                 optional_span = Some(span);
             }
             KdlAttr::Default(expr) => {
@@ -163,9 +161,11 @@ pub(crate) fn parse_kdl_field_attrs(
         }
     }
 
-    if optional && default_value.is_some() {
+    if let Some(optional_span) = optional_span
+        && default_value.is_some()
+    {
         return Err(syn::Error::new(
-            optional_span.unwrap_or_else(Span::call_site),
+            optional_span,
             "#[kdl(optional)] and #[kdl(default)] are mutually exclusive",
         ));
     }
@@ -207,9 +207,11 @@ pub(crate) fn parse_kdl_field_attrs(
         }
     };
 
-    if optional && matches!(style, KdlFieldStyle::Argument(_)) {
+    if let Some(optional_span) = optional_span
+        && matches!(style, KdlFieldStyle::Argument(_))
+    {
         return Err(syn::Error::new(
-            optional_span.unwrap_or_else(Span::call_site),
+            optional_span,
             if inferred_from_field_default {
                 "#[kdl(optional)] is not compatible with #[kdl(field_default = argument)]"
             } else {
@@ -219,9 +221,9 @@ pub(crate) fn parse_kdl_field_attrs(
     }
 
     if matches!(style, KdlFieldStyle::Skip) {
-        if optional {
+        if let Some(optional_span) = optional_span {
             return Err(syn::Error::new(
-                optional_span.unwrap_or_else(Span::call_site),
+                optional_span,
                 if inferred_from_field_default {
                     "#[kdl(optional)] is not compatible with #[kdl(field_default = skip)]"
                 } else {
@@ -229,9 +231,9 @@ pub(crate) fn parse_kdl_field_attrs(
                 },
             ));
         }
-        if proxy.is_some() {
+        if let Some(proxy_span) = proxy_span {
             return Err(syn::Error::new(
-                proxy_span.unwrap_or_else(|| field.span()),
+                proxy_span,
                 if inferred_from_field_default {
                     "#[kdl(proxy = ...)] is not compatible with #[kdl(field_default = skip)]"
                 } else {
@@ -247,7 +249,7 @@ pub(crate) fn parse_kdl_field_attrs(
 
     Ok(KdlFieldAttrs {
         style,
-        optional,
+        optional: optional_span.is_some(),
         default_value,
         proxy,
     })
