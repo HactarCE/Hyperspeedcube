@@ -51,36 +51,55 @@ impl FilterCheckboxes {
         let mut big_intersection = vec![];
 
         // Colors
-        big_intersection.push(FilterExpr::And(
-            colors_with_state(Some(true))
-                .map(|c| ctx.color_expr(c))
-                .collect(),
-        ));
-        big_intersection.push(
-            if colors_with_state(Some(false)).count() * 2 > self.colors.len() {
-                FilterExpr::OnlyColors(
+        let has_true = colors_with_state(Some(true)).next().is_some();
+        let has_false = colors_with_state(Some(false)).next().is_some();
+
+        if has_true {
+            let presence = FilterExpr::And(
+                colors_with_state(Some(true))
+                    .map(|c| FilterExpr::Touched(Box::new(ctx.color_expr(c))))
+                    .collect(),
+            );
+            big_intersection.push(presence);
+        }
+
+        if has_false {
+            let absence = if colors_with_state(Some(false)).count() == self.colors.len() {
+                // All colors are excluded.
+                FilterExpr::Covered(Box::new(FilterExpr::Not(Box::new(FilterExpr::AllStickers))))
+            } else {
+                let excluded =
+                    FilterExpr::Not(Box::new(FilterExpr::Touched(Box::new(FilterExpr::Or(
+                        colors_with_state(Some(false))
+                            .map(|c| ctx.color_expr(c))
+                            .collect(),
+                    )))));
+                let allowed = FilterExpr::Covered(Box::new(FilterExpr::Or(
                     self.colors
                         .iter_filter(|_, &s| s != Some(false))
-                        .map(|c| ctx.color_name(c).to_owned())
+                        .map(|c| ctx.color_expr(c))
                         .collect(),
-                )
-            } else {
-                FilterExpr::And(
-                    colors_with_state(Some(false))
-                        .map(|c| FilterExpr::Not(Box::new(ctx.color_expr(c))))
-                        .collect(),
-                )
-            },
-        );
+                )));
+                if excluded.to_string().len() <= allowed.to_string().len() {
+                    excluded
+                } else {
+                    allowed
+                }
+            };
+            big_intersection.push(absence);
+        }
 
         // Piece types
-        let piece_type_mask =
-            PieceTypeMask::from_iter(self.piece_types.len(), piece_types_with_state(None));
-        let ret = optimized_piece_type_expr(ctx, ctx.piece_type_hierarchy(), "", &piece_type_mask);
-        if let Some(expr) = ret.include {
-            big_intersection.push(expr);
-        } else {
-            return FilterExpr::Nothing;
+        if self.piece_types.iter_values().any(|&s| s.is_some()) {
+            let piece_type_mask =
+                PieceTypeMask::from_iter(self.piece_types.len(), piece_types_with_state(None));
+            let ret =
+                optimized_piece_type_expr(ctx, ctx.piece_type_hierarchy(), "", &piece_type_mask);
+            if let Some(expr) = ret.include {
+                big_intersection.push(expr);
+            } else {
+                return FilterExpr::None;
+            }
         }
 
         FilterExpr::And(big_intersection).simplify()
@@ -93,19 +112,23 @@ impl FilterCheckboxes {
 
 pub trait FilterCheckboxesCtx {
     fn color_name(&self, id: Color) -> &str;
+    fn color_count(&self) -> usize;
     fn piece_type_hierarchy(&self) -> &PieceTypeHierarchy;
 
     fn color_expr(&self, id: Color) -> FilterExpr {
-        FilterExpr::Terminal(self.color_name(id).to_string())
+        FilterExpr::Color(self.color_name(id).to_string())
     }
     fn piece_type_expr(&self, name: &str) -> FilterExpr {
-        FilterExpr::Terminal(format!("'{name}"))
+        FilterExpr::PieceType(name.to_string())
     }
 }
 
 impl FilterCheckboxesCtx for Puzzle {
     fn color_name(&self, id: Color) -> &str {
         &self.colors.names[id]
+    }
+    fn color_count(&self) -> usize {
+        self.colors.len()
     }
     fn piece_type_hierarchy(&self) -> &PieceTypeHierarchy {
         &self.piece_type_hierarchy
@@ -115,6 +138,9 @@ impl FilterCheckboxesCtx for Puzzle {
 impl FilterCheckboxesCtx for (&PerColor<&str>, &PieceTypeHierarchy) {
     fn color_name(&self, id: Color) -> &str {
         self.0.get(id).copied().unwrap_or_default()
+    }
+    fn color_count(&self) -> usize {
+        self.0.len()
     }
     fn piece_type_hierarchy(&self) -> &PieceTypeHierarchy {
         self.1
@@ -138,7 +164,7 @@ fn optimized_piece_type_expr(
     mask: &PieceTypeMask,
 ) -> FilterIncludeOrExclude {
     let whole_category_expr = match path_prefix {
-        "" => FilterExpr::Everything,
+        "" => FilterExpr::All,
         _ => ctx.piece_type_expr(path_prefix),
     };
 

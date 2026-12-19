@@ -389,7 +389,7 @@ impl FilterRule {
         Self {
             enabled: true,
             style: None,
-            set: FilterPieceSet::Expr("@everything".to_owned()),
+            set: FilterPieceSet::default(),
         }
     }
 }
@@ -402,7 +402,7 @@ pub enum FilterPieceSet {
 }
 impl Default for FilterPieceSet {
     fn default() -> Self {
-        Self::Expr("@everything".to_owned())
+        Self::Expr(FilterExpr::All.to_string())
     }
 }
 impl FilterPieceSet {

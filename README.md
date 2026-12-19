@@ -35,3 +35,32 @@ There is an abundance of low-quality vibe-coded puzzle simulators, and Hyperspee
 This project is licensed under [MIT](https://opensource.org/license/mit) OR [Apache v2.0](https://apache.org/licenses/LICENSE-2.0). If you create a derivative work that uses the Hyperspeedcube puzzle simulator as a major component, please prominently credit HactarCE / Andrew J. Farkas.
 
 Hyperspeedcube is the product of the majority of my free time over the course of many years. I provide it free of charge to the Hypercubing community because I want puzzles to be accessible. If you want to make something using it, especially if you wish to monetize it, please contact me at <hello@ajfarkas.dev>. I legally cannot stop you from selling a derivative work using Hyperspeedcube, but it would be rude not to ask me first.
+
+## Documentation
+
+### Filter expressions
+
+Filter expressions are used to select stickers and internal surfaces when defining piece filters.
+
+- `R` = set of `R`-colored stickers
+- `'center` = all surfaces on `'center` pieces
+- `a & b` = intersection of sets `a` and `b`
+- `a | b` = union of sets `a` and `b`
+- `[a]` = all surfaces on pieces with _any_ sticker in `a` ("expand to touched")
+- `{a}` = all surfaces on pieces whose stickers are _all_ in `a` ("restrict to covered")
+- `(a)` = grouping
+- `!a` = `~a` = complement of `a`
+- `*` = all surfaces, including internal surfaces
+- `$` = all sticker surfaces
+
+The `~` and `!` operators bind tightest, then the `&` operator, then `|`. For example, `a | !b & c` is equivalent to `a | ((!b) & c)`.
+
+Derived identities and useful constructs:
+
+- `[a | b]` = `[a] | [b]`
+- `*` = `{$}` = `{*}` = all surfaces
+- `!*` = `[!*]` = no surfaces (empty set)
+- `!$` = internal (non-sticker) surfaces
+- `[$]` = `[*]` = pieces with at least one sticker
+- `![$]` = `{!$}` = `{!*}` = pieces with no stickers
+- `![a]` = `{!a}`

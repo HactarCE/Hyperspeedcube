@@ -21,6 +21,7 @@ hypuz_core = { workspace = true, features = ["ecolor"] }
 hypuz_util = { workspace = true, features = ["serde"] }
 
 bitvec.workspace = true
+chumsky.workspace = true
 colorous.workspace = true
 config.workspace = true
 eyre.workspace = true
@@ -30,7 +31,6 @@ key-names.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
-regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_norway.workspace = true

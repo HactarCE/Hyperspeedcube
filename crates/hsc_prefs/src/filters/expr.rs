@@ -1,33 +1,27 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::LazyLock;
 
 use hypuz_core::prelude::*;
-use itertools::{Itertools, PutBack};
-use regex::Regex;
+use itertools::Itertools;
 
 use crate::StyleMask;
 
-/// Regex matching a name, or any single symbol.
-static TOKEN_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"['@]?([a-zA-Z_βδζθλξεηκμπτφψωΓΔΘΛΞΠΣΦΨΩ][a-zA-Z0-9_βδζθλξεηκμπτφψωΓΔΘΛΞΠΣΦΨΩ]*)|.")
-        .expect("bad regex")
-});
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FilterExpr {
-    Nothing,    // @nothing
-    Everything, // @everything
+    All,         // *
+    None,        // !*
+    AllStickers, // $
+
+    Color(String),     // color name
+    PieceType(String), // piece type name (without leading `'`)
 
     And(Vec<FilterExpr>),
     Or(Vec<FilterExpr>),
     Not(Box<FilterExpr>),
 
-    OnlyColors(Vec<String>), // @only(...)
-    NoColor,                 // @nocolor
-
-    Terminal(String), // colors, piece types, other symbols
+    Touched(Box<FilterExpr>), // [X]
+    Covered(Box<FilterExpr>), // {X}
 }
 impl fmt::Display for FilterExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,42 +43,47 @@ impl FilterExpr {
             write!(f, "(")?;
         }
         match self {
-            Self::Nothing => write!(f, "@nothing")?,
-            Self::Everything => write!(f, "@everything")?,
+            Self::All => write!(f, "*")?,
+            Self::None => write!(f, "!*")?,
+            Self::AllStickers => write!(f, "$")?,
 
-            Self::And(exprs) if exprs.is_empty() => write!(f, "@everything")?,
-            Self::Or(exprs) if exprs.is_empty() => write!(f, "@nothing")?,
+            Self::Color(c) => write!(f, "{c}")?,
+            Self::PieceType(t) => write!(f, "'{t}")?,
+
+            Self::And(exprs) if exprs.is_empty() => write!(f, "*")?,
+            Self::Or(exprs) if exprs.is_empty() => write!(f, "!*")?,
             Self::And(exprs) => {
                 let mut is_first = true;
                 for e in exprs {
-                    if is_first {
-                        is_first = false;
-                    } else {
-                        write!(f, " ")?;
+                    if !std::mem::take(&mut is_first) {
+                        write!(f, " & ")?;
                     }
-                    e.write_internal(f, self.expr_type())?;
+                    e.write_internal(f, Some(ParentExprType::And))?;
                 }
             }
             Self::Or(exprs) => {
                 let mut is_first = true;
                 for e in exprs {
-                    if is_first {
-                        is_first = false;
-                    } else {
-                        write!(f, " + ")?;
+                    if !std::mem::take(&mut is_first) {
+                        write!(f, " | ")?;
                     }
-                    e.write_internal(f, self.expr_type())?;
+                    e.write_internal(f, Some(ParentExprType::Or))?;
                 }
             }
             Self::Not(expr) => {
                 write!(f, "!")?;
-                expr.write_internal(f, self.expr_type())?;
+                expr.write_internal(f, Some(ParentExprType::Not))?;
             }
-
-            Self::OnlyColors(cs) => write!(f, "@only({})", cs.iter().join(", "))?,
-            Self::NoColor => write!(f, "@nocolor")?,
-
-            Self::Terminal(s) => write!(f, "{s}")?,
+            Self::Touched(expr) => {
+                write!(f, "[")?;
+                expr.write_internal(f, None)?;
+                write!(f, "]")?;
+            }
+            Self::Covered(expr) => {
+                write!(f, "{{")?;
+                expr.write_internal(f, None)?;
+                write!(f, "}}")?;
+            }
         }
         if needs_parens {
             write!(f, ")")?;
@@ -106,9 +105,15 @@ impl FilterExpr {
         match self {
             Self::And(exprs) => Self::simplify_intersection(exprs),
             Self::Or(exprs) => Self::simplify_union(exprs),
-            Self::Not(inner) => inner.simplify_complement(),
-
-            Self::OnlyColors(colors) if colors.is_empty() => Self::NoColor,
+            Self::Not(inner) => inner.simplify().simplify_complement(),
+            Self::Touched(inner) => match inner.simplify() {
+                Self::None => Self::None,
+                other => Self::Touched(Box::new(other)),
+            },
+            Self::Covered(inner) => match inner.simplify() {
+                Self::All | Self::AllStickers => Self::All,
+                other => Self::Covered(Box::new(other)),
+            },
 
             other => other, // Can't simplify anything else
         }
@@ -118,17 +123,17 @@ impl FilterExpr {
         let mut operands = vec![];
         for e in exprs {
             match e.simplify() {
-                Self::Nothing => return Self::Nothing,
-                Self::Everything => (),
+                Self::None => return Self::None,
+                Self::All => (),
 
-                // does not contain `Nothing` or `Everything`
+                // does not contain `None` or `All`
                 Self::And(args) => operands.extend(args),
 
                 other => operands.push(other),
             }
         }
         if operands.is_empty() {
-            Self::Everything
+            Self::All
         } else {
             take_exactly_one(operands).unwrap_or_else(Self::And)
         }
@@ -138,17 +143,17 @@ impl FilterExpr {
         let mut operands = vec![];
         for e in exprs {
             match e.simplify() {
-                Self::Nothing => (),
-                Self::Everything => return Self::Everything,
+                Self::None => (),
+                Self::All => return Self::All,
 
-                // does not contain `Nothing` or `Everything`
+                // does not contain `None` or `All`
                 Self::Or(args) => operands.extend(args),
 
                 other => operands.push(other),
             }
         }
         if operands.is_empty() {
-            Self::Nothing
+            Self::None
         } else {
             take_exactly_one(operands).unwrap_or_else(Self::Or)
         }
@@ -156,8 +161,8 @@ impl FilterExpr {
     /// Takes the complement of an expression, then simplifies it.
     fn simplify_complement(self) -> Self {
         match self {
-            Self::Nothing => Self::Everything,
-            Self::Everything => Self::Nothing,
+            Self::None => Self::All,
+            Self::All => Self::None,
 
             // De Morgan's laws
             Self::And(exprs) => {
@@ -166,7 +171,7 @@ impl FilterExpr {
             Self::Or(exprs) => {
                 Self::simplify_intersection(exprs.into_iter().map(Self::simplify_complement))
             }
-            Self::Not(e) => *e,
+            Self::Not(e) => e.simplify(),
 
             other => Self::Not(Box::new(other)),
         }
@@ -174,9 +179,39 @@ impl FilterExpr {
 
     /// Evaluates the filter to a set of surfaces.
     pub fn eval(&self, puz: &Puzzle) -> StyleMask {
+        let piece_count = puz.pieces.len();
+        let sticker_count = puz.stickers.len();
+
         match self {
-            Self::Nothing => StyleMask::new_empty(puz),
-            Self::Everything => StyleMask::new_full(puz),
+            Self::None => StyleMask::new_empty(puz),
+            Self::All => StyleMask::new_full(puz),
+
+            Self::AllStickers => StyleMask {
+                stickers: StickerMask::new_full(sticker_count),
+                piece_internals: PieceMask::new_empty(piece_count),
+            },
+            Self::Color(color_name) => {
+                // If the color doesn't exist, return an empty mask.
+                match puz.colors.names.lookup(color_name) {
+                    Some(color) => {
+                        let sticker_iter = puz
+                            .stickers
+                            .iter_filter(|_, sticker_info| sticker_info.color == color);
+                        StyleMask {
+                            stickers: StickerMask::from_iter(sticker_count, sticker_iter),
+                            piece_internals: PieceMask::new_empty(piece_count),
+                        }
+                    }
+                    None => StyleMask::new_empty(puz),
+                }
+            }
+            Self::PieceType(piece_type_name) => {
+                // If the piece type doesn't exist, return an empty mask.
+                match puz.piece_type_masks.get(piece_type_name) {
+                    Some(piece_mask) => StyleMask::from_piece_mask(puz, piece_mask.clone()),
+                    None => StyleMask::new_empty(puz),
+                }
+            }
 
             Self::And(exprs) => {
                 let mut ret = StyleMask::new_full(puz);
@@ -194,45 +229,23 @@ impl FilterExpr {
             }
             Self::Not(expr) => expr.eval(puz).complement(),
 
-            Self::OnlyColors(colors) => {
-                let cs = colors
+            Self::Touched(expr) => {
+                let inner = expr.eval(puz);
+                let piece_iter = inner
+                    .stickers
                     .iter()
-                    .filter_map(|color_name| puz.colors.names.lookup(color_name))
-                    .collect_vec();
-                let piece_iter = puz.pieces.iter_filter(|_piece, piece_info| {
+                    .map(|sticker| puz.stickers[sticker].piece);
+                StyleMask::from_pieces(puz, piece_iter)
+            }
+            Self::Covered(expr) => {
+                let inner_stickers = expr.eval(puz).stickers;
+                let piece_iter = puz.pieces.iter_filter(|_, piece_info| {
                     piece_info
                         .stickers
                         .iter()
-                        .all(|&sticker| cs.contains(&puz.stickers[sticker].color))
+                        .all(|&sticker| inner_stickers.contains(sticker))
                 });
                 StyleMask::from_pieces(puz, piece_iter)
-            }
-            Self::NoColor => {
-                let iter = puz
-                    .pieces
-                    .iter_filter(|p, _| puz.pieces[p].stickers.is_empty());
-                StyleMask::from_pieces(puz, iter)
-            }
-
-            Self::Terminal(s) => {
-                if let Some(piece_type_name) = s.strip_prefix('\'') {
-                    // If the piece type doesn't exist, return an empty mask.
-                    match puz.piece_type_masks.get(piece_type_name) {
-                        Some(mask) => StyleMask::from_piece_mask(puz, mask.clone()),
-                        None => StyleMask::new_empty(puz),
-                    }
-                } else {
-                    let color_name = s;
-                    // If the color doesn't exist, return an empty mask.
-                    match puz.colors.names.lookup(color_name) {
-                        Some(c) => {
-                            let piece_iter =
-                                puz.pieces.iter_filter(|p, _| puz.piece_has_color(p, c));
-                            StyleMask::from_pieces(puz, piece_iter)
-                        }
-                        None => StyleMask::new_empty(puz),
-                    }
-                }
             }
         }
     }
@@ -255,21 +268,22 @@ impl FilterExpr {
             ))
         }
     }
-    fn accumulate_references<'a>(&'a self, references: &mut HashSet<&'a String>) {
+    fn accumulate_references<'a>(&'a self, references: &mut HashSet<String>) {
         match self {
-            Self::Nothing | Self::Everything => (),
+            Self::None | Self::All | Self::AllStickers => (),
+            Self::Color(c) => {
+                references.insert(c.clone());
+            }
+            Self::PieceType(t) => {
+                references.insert(format!("'{t}"));
+            }
             Self::And(exprs) | Self::Or(exprs) => {
                 for e in exprs.iter() {
                     e.accumulate_references(references);
                 }
             }
-            Self::Not(e) => e.accumulate_references(references),
-            Self::OnlyColors(cs) => {
-                references.extend(cs);
-            }
-            Self::NoColor => (),
-            Self::Terminal(s) => {
-                references.insert(s);
+            Self::Not(e) | Self::Touched(e) | Self::Covered(e) => {
+                e.accumulate_references(references);
             }
         }
     }
@@ -298,86 +312,160 @@ enum ParentExprType {
     Not = 2, // highest precedence
 }
 
-/// Dubious parser for the filter expression language. It's designed to always
-/// produce something reasonable and never produce an error.
+/// Infallible parser for the filter expression language. It is designed to
+/// always produce something reasonable and never produce an error.
 mod parser {
+    use chumsky::prelude::*;
+
     use super::*;
 
+    const OPERATORS: &str = "!~&|*$[]{}()";
+
+    fn is_ignored_char(c: char) -> bool {
+        !c.is_whitespace()
+            && !OPERATORS.contains(c)
+            && c != '\''
+            && !(c.is_alphanumeric() || c == '_')
+    }
+
     pub(super) fn parse(s: &str) -> FilterExpr {
-        eat_union(&mut itertools::put_back(tokenize(s)))
+        parser().parse(s).into_output().unwrap_or(FilterExpr::None)
     }
 
-    fn eat_union<'a>(tokens: &mut PutBack<impl Iterator<Item = &'a str>>) -> FilterExpr {
-        let mut terms = vec![];
-        loop {
-            terms.push(eat_intersection(tokens));
-            match tokens.next() {
-                None | Some(")") => return FilterExpr::Or(terms),
-                Some("+" | "|") => (),
-                Some(t) => {
-                    tokens.put_back(t);
+    fn parser<'src>() -> impl Parser<'src, &'src str, FilterExpr, extra::Err<Rich<'src, char>>> {
+        recursive(|expr| {
+            let padding = any()
+                .filter(|&c: &char| c.is_whitespace() || is_ignored_char(c))
+                .ignored()
+                .repeated();
+
+            let atom = {
+                let parens = just('(')
+                    .padded_by(padding.clone())
+                    .ignore_then(expr.clone())
+                    .then_ignore(just(')').padded_by(padding.clone()).or_not());
+
+                let touched = just('[')
+                    .padded_by(padding.clone())
+                    .ignore_then(expr.clone())
+                    .then_ignore(just(']').padded_by(padding.clone()).or_not())
+                    .map(|e| FilterExpr::Touched(Box::new(e)));
+
+                let covered = just('{')
+                    .padded_by(padding.clone())
+                    .ignore_then(expr.clone())
+                    .then_ignore(just('}').padded_by(padding.clone()).or_not())
+                    .map(|e| FilterExpr::Covered(Box::new(e)));
+
+                let color = any()
+                    .filter(|&c: &char| c.is_alphanumeric() || c == '_')
+                    .repeated()
+                    .at_least(1)
+                    .to_slice()
+                    .map(|name: &str| FilterExpr::Color(name.to_owned()))
+                    .padded_by(padding.clone());
+
+                let piece_type = just('\'')
+                    .ignore_then(
+                        any()
+                            .filter(|&c: &char| {
+                                !c.is_whitespace() && !OPERATORS.contains(c) && c != '\''
+                            })
+                            .repeated()
+                            .at_least(1)
+                            .to_slice(),
+                    )
+                    .map(|name: &str| FilterExpr::PieceType(name.to_owned()))
+                    .padded_by(padding.clone());
+
+                choice((
+                    parens,
+                    touched,
+                    covered,
+                    just('*').to(FilterExpr::All).padded_by(padding.clone()),
+                    just('$')
+                        .to(FilterExpr::AllStickers)
+                        .padded_by(padding.clone()),
+                    piece_type,
+                    color,
+                ))
+            };
+
+            let unary = choice((
+                just('!').padded_by(padding.clone()),
+                just('~').padded_by(padding.clone()),
+            ))
+            .ignored()
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(atom)
+            .map(|(negations, mut atom)| {
+                for _ in negations {
+                    atom = FilterExpr::Not(Box::new(atom));
                 }
-            }
+                atom
+            });
+
+            let intersection = unary
+                .clone()
+                .then(
+                    just('&')
+                        .padded_by(padding.clone())
+                        .ignore_then(unary.or_not())
+                        .repeated()
+                        .collect::<Vec<_>>(),
+                )
+                .map(|(first, rest)| {
+                    let mut factors = vec![first];
+                    factors.extend(rest.into_iter().flatten());
+                    fold_and(factors)
+                });
+
+            let union = intersection
+                .clone()
+                .then(
+                    just('|')
+                        .padded_by(padding.clone())
+                        .ignore_then(intersection.or_not())
+                        .repeated()
+                        .collect::<Vec<_>>(),
+                )
+                .map(|(first, rest)| {
+                    let mut terms = vec![first];
+                    terms.extend(rest.into_iter().flatten());
+                    fold_or(terms)
+                });
+
+            union
+        })
+        .then_ignore(any().repeated())
+        .or_not()
+        .map(|expr| expr.unwrap_or(FilterExpr::All))
+    }
+
+    fn fold_and(mut factors: Vec<FilterExpr>) -> FilterExpr {
+        match factors.len() {
+            0 => FilterExpr::All,
+            1 => factors.pop().expect("checked length"),
+            _ => FilterExpr::And(factors),
         }
     }
-
-    fn eat_intersection<'a>(tokens: &mut PutBack<impl Iterator<Item = &'a str>>) -> FilterExpr {
-        FilterExpr::And(std::iter::from_fn(|| eat_atom(tokens)).collect())
-    }
-
-    fn eat_atom<'a>(tokens: &mut PutBack<impl Iterator<Item = &'a str>>) -> Option<FilterExpr> {
-        loop {
-            match tokens.next()? {
-                "(" => return Some(eat_union(tokens)),
-                t @ (")" | "+" | "|") => {
-                    tokens.put_back(t);
-                    return None;
-                }
-                "!" | "~" => return Some(FilterExpr::Not(Box::new(eat_atom(tokens)?))),
-
-                "@everything" => return Some(FilterExpr::Everything),
-                "@nothing" => return Some(FilterExpr::Nothing),
-                "@only" => {
-                    if tokens.next() != Some("(") {
-                        continue;
-                    }
-                    let mut depth = 1;
-                    let mut colors = vec![];
-                    while depth > 0 {
-                        match tokens.next() {
-                            Some("(") => depth += 1,
-                            Some(")") => depth -= 1,
-                            Some(",") => (), // ignore commas
-                            Some(other) if other.chars().all(|c| !c.is_ascii_punctuation()) => {
-                                colors.push(other.to_owned());
-                            }
-                            None => depth = 0,
-                            _ => (), // ignore unknown symbols (including commas)
-                        }
-                    }
-                    return Some(FilterExpr::OnlyColors(colors));
-                }
-                "@nocolor" => return Some(FilterExpr::NoColor),
-                s => {
-                    if s.chars().all(|c| c.is_whitespace()) || s == "&" {
-                        continue;
-                    } else {
-                        return Some(FilterExpr::Terminal(s.to_owned()));
-                    }
-                }
-            }
+    fn fold_or(mut terms: Vec<FilterExpr>) -> FilterExpr {
+        match terms.len() {
+            0 => FilterExpr::None,
+            1 => terms.pop().expect("checked length"),
+            _ => FilterExpr::Or(terms),
         }
-    }
-
-    fn tokenize(s: &str) -> impl Iterator<Item = &'_ str> {
-        // Just ignore unrecognized characters
-        TOKEN_REGEX.find_iter(s).map(|m| m.as_str())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::filters::*;
+
+    fn parse(s: &str) -> FilterExpr {
+        s.parse::<FilterExpr>().unwrap_or_else(|e: !| e) // TODO: .into_ok()
+    }
 
     #[test]
     fn test_filter_expressions() {
@@ -396,61 +484,123 @@ mod tests {
         let mut checkboxes;
 
         checkboxes = init.clone();
-        assert_eq!("@everything", s(&checkboxes));
+        assert_eq!("*", s(&checkboxes));
         checkboxes.colors[Color(0)] = Some(true);
-        assert_eq!("A", s(&checkboxes));
+        assert_eq!("[A]", s(&checkboxes));
         checkboxes.colors[Color(1)] = Some(true);
-        assert_eq!("A B", s(&checkboxes));
+        assert_eq!("[A] & [B]", s(&checkboxes));
         checkboxes.colors[Color(2)] = Some(true);
-        assert_eq!("A B C", s(&checkboxes));
+        assert_eq!("[A] & [B] & [C]", s(&checkboxes));
         checkboxes.colors[Color(3)] = Some(true);
-        assert_eq!("A B C D", s(&checkboxes));
+        assert_eq!("[A] & [B] & [C] & [D]", s(&checkboxes));
         checkboxes.colors[Color(4)] = Some(true);
+        assert_eq!("[A] & [B] & [C] & [D] & [E]", s(&checkboxes));
         checkboxes.colors[Color(5)] = Some(true);
-        assert_eq!("A B C D E F", s(&checkboxes));
+        assert_eq!("[A] & [B] & [C] & [D] & [E] & [F]", s(&checkboxes));
 
         checkboxes.colors[Color(0)] = Some(false);
-        assert_eq!("B C D E F !A", s(&checkboxes));
+        assert_eq!("[B] & [C] & [D] & [E] & [F] & ![A]", s(&checkboxes));
         checkboxes.colors[Color(1)] = Some(false);
-        assert_eq!("C D E F !A !B", s(&checkboxes));
+        assert_eq!("[C] & [D] & [E] & [F] & ![A | B]", s(&checkboxes));
         checkboxes.colors[Color(2)] = Some(false);
-        assert_eq!("D E F !A !B !C", s(&checkboxes));
+        assert_eq!("[D] & [E] & [F] & {D | E | F}", s(&checkboxes));
         checkboxes.colors[Color(3)] = Some(false);
-        assert_eq!("E F @only(E, F)", s(&checkboxes));
+        assert_eq!("[E] & [F] & {E | F}", s(&checkboxes));
         checkboxes.colors[Color(4)] = None;
-        assert_eq!("F @only(E, F)", s(&checkboxes));
+        assert_eq!("[F] & {E | F}", s(&checkboxes));
         checkboxes.colors[Color(5)] = None;
-        assert_eq!("@only(E, F)", s(&checkboxes));
+        assert_eq!("{E | F}", s(&checkboxes));
         checkboxes.colors[Color(5)] = Some(false);
-        assert_eq!("@only(E)", s(&checkboxes));
+        assert_eq!("{E}", s(&checkboxes));
 
         checkboxes.piece_types[PieceType(0)] = Some(false);
-        assert_eq!("@only(E) !'p0", s(&checkboxes));
+        assert_eq!("{E} & !'p0", s(&checkboxes));
         checkboxes.piece_types[PieceType(1)] = Some(false);
-        assert_eq!("@only(E) !'p0 !'p1", s(&checkboxes));
+        assert_eq!("{E} & !'p0 & !'p1", s(&checkboxes));
         checkboxes.piece_types[PieceType(2)] = Some(false);
-        assert_eq!("@only(E) ('p3 + 'p4 + 'p5)", s(&checkboxes));
+        assert_eq!("{E} & ('p3 | 'p4 | 'p5)", s(&checkboxes));
         checkboxes.piece_types[PieceType(3)] = Some(false);
-        assert_eq!("@only(E) ('p4 + 'p5)", s(&checkboxes));
+        assert_eq!("{E} & ('p4 | 'p5)", s(&checkboxes));
         checkboxes.piece_types[PieceType(4)] = Some(false);
-        assert_eq!("@only(E) 'p5", s(&checkboxes));
+        assert_eq!("{E} & 'p5", s(&checkboxes));
         checkboxes.piece_types[PieceType(5)] = Some(false);
-        assert_eq!("@nothing", s(&checkboxes));
+        assert_eq!("!*", s(&checkboxes));
+    }
+
+    #[test]
+    fn test_filter_expression_checkbox_examples() {
+        let colors = PerColor::from_iter(["R", "L", "U", "D", "F", "B"]);
+        let hierarchy = PieceTypeHierarchy::new(0);
+        let s = |cb: &FilterCheckboxes| cb.to_string(&(&colors, &hierarchy));
+
+        let mut init = FilterCheckboxes::default();
+        init.colors.resize(colors.len()).unwrap();
+
+        let mut checkboxes = init.clone();
+        checkboxes.colors[Color(0)] = Some(true); // R
+        checkboxes.colors[Color(1)] = Some(true); // L
+        checkboxes.colors[Color(2)] = Some(false); // U
+        checkboxes.colors[Color(3)] = Some(false); // D
+        assert_eq!("[R] & [L] & ![U | D]", s(&checkboxes));
+
+        checkboxes = init.clone();
+        checkboxes.colors[Color(0)] = Some(true);
+        checkboxes.colors[Color(1)] = Some(true);
+        assert_eq!("[R] & [L]", s(&checkboxes));
+
+        checkboxes = init.clone();
+        checkboxes.colors[Color(2)] = Some(false);
+        checkboxes.colors[Color(3)] = Some(false);
+        assert_eq!("![U | D]", s(&checkboxes));
+
+        checkboxes = init.clone();
+        assert_eq!("*", s(&checkboxes));
+
+        checkboxes = init.clone();
+        checkboxes.colors.fill(Some(false));
+        assert_eq!("{!$}", s(&checkboxes));
     }
 
     #[test]
     fn test_formula_expr_parser() {
-        let s1 = "  A   & ( B|!'c (DE(F+G))&~~H";
-        let s2 = "A (B + !'c (DE (F + G)) !!H)";
-        let s3 = "A (B + !'c DE (F + G) H)";
+        let s1 = "  A & (B | !'c & [D|E]) & ~~H";
+        let s2 = "A & (B | (!'c & [D | E])) & !!H";
 
-        let expr1 = s1.parse::<FilterExpr>().unwrap_or_else(|e: !| e); // TODO: .into_ok()
-        let expr2 = s2.parse::<FilterExpr>().unwrap_or_else(|e: !| e); // TODO: .into_ok()
+        let expr1 = parse(s1);
+        let expr2 = parse(s2);
         println!("Testing {s1:?} = {s2:?}");
         assert_eq!(expr1, expr2);
         println!("Testing {s2:?} identity");
-        assert_eq!(s2, expr2.to_string());
-        println!("Testing {s2:?} simplifies to {s3:?}");
-        assert_eq!(s3, expr2.simplify().to_string());
+        assert_eq!("A & (B | !'c & [D | E]) & !!H", expr2.to_string());
+        println!("Testing {s2:?} simplifies");
+        assert_eq!("A & (B | !'c & [D | E]) & H", expr2.simplify().to_string());
+
+        assert_eq!("A | B & !'c", parse("(A | (B & (!'c)))").to_string());
+        assert_eq!(parse("A | B & !'c"), parse("A | (B & !'c)"),);
+        assert_ne!(parse("A & B"), parse("A | B"));
+    }
+
+    #[test]
+    fn test_formula_expr_parser_recovery() {
+        assert_eq!("*", parse("").to_string());
+        assert_eq!("[A]", parse("[A").to_string());
+        assert_eq!("{A | B}", parse("{A | B").to_string());
+        assert_eq!("A & B", parse("(A & B").to_string());
+        assert_eq!("A", parse("A &").to_string());
+        assert_eq!("A", parse("A |").to_string());
+        assert_eq!("[A]", parse("[A & ]").to_string());
+        assert_eq!("[A]", parse("[A | ]").to_string());
+        assert_eq!("A", parse("A ) & B").to_string());
+        assert_eq!("A", parse("@A").to_string());
+    }
+
+    #[test]
+    fn test_filter_expr_simplify() {
+        assert_eq!("A", parse("* & A").simplify().to_string());
+        assert_eq!("!*", parse("!* | !*").simplify().to_string());
+        assert_eq!("*", parse("{$}").simplify().to_string());
+        assert_eq!("*", parse("{*}").simplify().to_string());
+        assert_eq!("!*", parse("[!*]").simplify().to_string());
+        assert_eq!("A", parse("!(!A)").simplify().to_string());
     }
 }

@@ -2876,6 +2876,7 @@ name = "hsc_prefs"
 version = "0.1.0"
 dependencies = [
  "bitvec",
+ "chumsky",
  "colorous",
  "config",
  "eyre",
@@ -2888,7 +2889,6 @@ dependencies = [
  "log",
  "parking_lot 0.13.0",
  "rand 0.10.4",
- "regex",
  "serde",
  "serde_json",
  "serde_norway",

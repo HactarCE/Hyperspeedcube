@@ -1094,17 +1094,18 @@ help {
     - An X mark next to a piece type or color indicates that a piece **must not** be that type or have a sticker with that color.
     - An empty checkbox indicates that a piece **may** be that type or have a sticker with that color.
 
-    Text rules use set operations to specify a set of pieces:
+    Text rules use set operations to specify a set of surfaces:
 
-    - `R` is the set of pieces with a sticker of color `R`.
-    - `'piece_type` is the set of pieces with type `piece_type`.
-    - `@nothing` is the empty set.
-    - `@everything` is the set of all pieces.
-    - `@only(U, R)` is the set of pieces with only `U` and `R` sticker colors.
-    - `@nocolor` is the set of pieces with no sticker colors.
-    - Space ` ` or ampersand `&` express set intersection.
-    - Exclamation point `!` or tilde `~` express set complement.
-    - Plus `+` or pipe `|` express set union.
+    - `R` is the set of stickers with color `R`.
+    - `'piece_type` is the set of all surfaces on pieces with type `piece_type`.
+    - `*` is the set of all surfaces.
+    - `!*` is the empty set.
+    - `$` is the set of all sticker surfaces.
+    - `[a]` is the set of all surfaces on pieces with at least one sticker in `a`.
+    - `{a}` is the set of all surfaces on pieces whose stickers are all in `a`.
+    - Ampersand `&` expresses set intersection.
+    - Pipe `|` expresses set union.
+    - Exclamation point `!` or tilde `~` expresses set complement.
     - Parentheses `()` can be used for grouping.
   """
   piece_filter_presets """
