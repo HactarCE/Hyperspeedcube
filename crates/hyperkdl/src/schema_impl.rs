@@ -66,21 +66,49 @@ impl ValueSchema for bool {
     }
 }
 
-impl ValueSchema for i64 {
-    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
-        value.as_integer()?.try_into().ok()
-    }
+macro_rules! impl_int_value_schema {
+    ($($int_type:ty),* $(,)?) => {
+        $(
+            impl ValueSchema for $int_type {
+                fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+                    value.as_integer()?.try_into().ok()
+                }
 
-    fn to_kdl_value(&self) -> KdlValue {
-        KdlValue::Integer(i128::from(*self))
-    }
+                fn to_kdl_value(&self) -> KdlValue {
+                    KdlValue::Integer(i128::from(*self))
+                }
+            }
+        )*
+    };
 }
-impl ValueSchema for u32 {
+
+impl_int_value_schema!(i8, i16, i32, i64, i128);
+impl_int_value_schema!(u8, u16, u32, u64);
+
+macro_rules! impl_float_value_schema {
+    ($($float_type:ty),* $(,)?) => {
+        $(
+            impl ValueSchema for $float_type {
+                fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+                    value.as_float().map(|f| f as $float_type)
+                }
+
+                fn to_kdl_value(&self) -> KdlValue {
+                    KdlValue::Float(f64::from(*self))
+                }
+            }
+        )*
+    };
+}
+
+impl_float_value_schema!(f32, f64);
+
+impl ValueSchema for std::path::PathBuf {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {
-        value.as_integer()?.try_into().ok()
+        value.as_string()?.parse().ok()
     }
 
     fn to_kdl_value(&self) -> KdlValue {
-        KdlValue::Integer(i128::from(*self))
+        KdlValue::String(self.to_string_lossy().into_owned())
     }
 }

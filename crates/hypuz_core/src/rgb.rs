@@ -60,6 +60,17 @@ impl Rgb {
     }
 }
 
+#[cfg(feature = "hyperkdl")]
+impl hyperkdl::ValueSchema for Rgb {
+    fn from_kdl_value(value: &kdl::KdlValue) -> Option<Self> {
+        Self::from_str(value.as_string()?).ok()
+    }
+
+    fn to_kdl_value(&self) -> kdl::KdlValue {
+        kdl::KdlValue::String(self.to_string())
+    }
+}
+
 /// Serializes a color to a hex string like `#ff00ff`.
 fn color_to_hex_string(rgb: [u8; 3]) -> String {
     format!("#{}", hex::encode(rgb))

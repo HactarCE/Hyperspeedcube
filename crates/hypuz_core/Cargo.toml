@@ -48,6 +48,9 @@ timecheck = { workspace = true, optional = true }
 ecolor = { workspace = true, optional = true }
 oklab = { workspace = true, optional = true }
 
+# KDL
+hyperkdl = { workspace = true, optional = true }
+
 [dev-dependencies]
 criterion.workspace = true
 proptest.workspace = true

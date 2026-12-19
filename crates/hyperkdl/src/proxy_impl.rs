@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::str::FromStr;
 
 use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
 
@@ -72,7 +73,6 @@ where
 /// Wrapper that converts a [`ValueSchemaProxy`] to a
 /// [`NodeContentsSchemaProxy`].
 pub struct SingleArgument<P>(PhantomData<P>);
-
 impl<T, P: ValueSchemaProxy<T>> NodeContentsSchemaProxy<T> for SingleArgument<P> {
     fn proxy_from_kdl_node_contents(node: &KdlNode, mut ctx: DeserCtx<'_>) -> Option<T> {
         P::proxy_from_kdl_entry(
@@ -89,10 +89,22 @@ impl<T, P: ValueSchemaProxy<T>> NodeContentsSchemaProxy<T> for SingleArgument<P>
     }
 }
 
+/// Proxy that serializes as a string, using [`ToString`] and [`FromStr`].
+pub struct StringProxy;
+impl<T: ToString + FromStr> ValueSchemaProxy<T> for StringProxy {
+    fn proxy_from_kdl_value(value: &KdlValue) -> Option<T> {
+        value.as_string()?.parse().ok()
+    }
+
+    fn proxy_to_kdl_value(value: &T) -> KdlValue {
+        KdlValue::String(value.to_string())
+    }
+}
+
 /// Proxy that serializes/deserializes a `Vec` or other list-like structure from
 /// child nodes.
-pub struct ChildrenList<V, VP = TrivialProxy>(PhantomData<(V, VP)>);
-impl<V, VP, T> DocSchemaProxy<T> for ChildrenList<V, VP>
+pub struct ChildrenList<VP = TrivialProxy>(PhantomData<VP>);
+impl<V, VP, T> DocSchemaProxy<T> for ChildrenList<VP>
 where
     VP: NodeSchemaProxy<V>,
     T: FromIterator<V>,
@@ -114,7 +126,7 @@ where
         doc_from_nodes(value.into_iter().map(VP::proxy_to_kdl_node))
     }
 }
-impl<V, VP, T> NodeContentsSchemaProxy<T> for ChildrenList<V, VP>
+impl<V, VP, T> NodeContentsSchemaProxy<T> for ChildrenList<VP>
 where
     VP: NodeSchemaProxy<V>,
     T: FromIterator<V>,
@@ -134,7 +146,6 @@ where
 /// Proxy that serializes/deserializes a `HashMap`, `BTreeMap`, or other
 /// map-like structure from child nodes.
 pub struct ChildrenMap<VP = TrivialProxy>(PhantomData<VP>);
-
 impl<K, V, VP, T> DocSchemaProxy<T> for ChildrenMap<VP>
 where
     for<'a> K: From<&'a str>,
@@ -165,7 +176,6 @@ where
         )
     }
 }
-
 impl<K, V, VP, T> NodeContentsSchemaProxy<T> for ChildrenMap<VP>
 where
     for<'a> K: From<&'a str>,
