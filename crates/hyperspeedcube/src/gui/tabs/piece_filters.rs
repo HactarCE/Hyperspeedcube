@@ -719,8 +719,29 @@ fn show_current_filter_preset_ui_contents(
 
                         match &mut rule.set {
                             FilterPieceSet::Expr(expr) => {
-                                let r = &show_filter_expr_ui(ui, i, expr, &puz);
+                                let r = show_filter_expr_ui(ui, i, expr, &puz);
                                 changed |= r.changed();
+                                r.context_menu(|ui| {
+                                    // Reborrow to appease borrow checker.
+                                    let FilterPieceSet::Expr(expr) = &rule.set else {
+                                        unreachable!()
+                                    };
+
+                                    let parsed =
+                                        expr.parse::<FilterExpr>().unwrap_or_else(|e: !| e); // TODO: .into_ok()
+                                    let checkboxes =
+                                        FilterCheckboxes::from_filter_expr(&parsed, &*puz);
+                                    ui.add_enabled_ui(checkboxes.is_some(), |ui| {
+                                        if ui
+                                            .button(L.piece_filters.convert_to_checkboxes_rule)
+                                            .clicked()
+                                            && let Some(checkboxes) = checkboxes
+                                        {
+                                            changed = true;
+                                            rule.set = FilterPieceSet::Checkboxes(checkboxes);
+                                        }
+                                    });
+                                });
                             }
                             FilterPieceSet::Checkboxes(checkboxes) => {
                                 let expr_string = checkboxes.to_string(&*puz);
@@ -854,7 +875,6 @@ fn show_filter_expr_ui(
         let r = ui.add(
             egui::TextEdit::multiline(expr_string)
                 .id_salt(unique_id!(i))
-                .font(egui::TextStyle::Monospace)
                 .desired_width(f32::INFINITY)
                 .desired_rows(1),
         );

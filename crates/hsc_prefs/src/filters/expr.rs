@@ -603,4 +603,145 @@ mod tests {
         assert_eq!("!*", parse("[!*]").simplify().to_string());
         assert_eq!("A", parse("!(!A)").simplify().to_string());
     }
+
+    #[test]
+    fn test_filter_checkboxes_roundtrip() {
+        let colors = PerColor::from_iter(["A", "B", "C"]);
+        let piece_types = PerPieceType::from_iter(["p0", "p1", "p2"]);
+        let mut hierarchy = PieceTypeHierarchy::new(3);
+        for (id, &name) in &piece_types {
+            hierarchy.set_piece_type_id(name, id).unwrap();
+        }
+        let ctx = (&colors, &hierarchy);
+
+        let color_states = [None, Some(true), Some(false)];
+        let piece_type_states = [None, Some(false)];
+        for (c0, c1, c2, p0, p1, p2) in itertools::iproduct!(
+            color_states,
+            color_states,
+            color_states,
+            piece_type_states,
+            piece_type_states,
+            piece_type_states
+        ) {
+            let checkboxes = FilterCheckboxes {
+                colors: PerColor::from_iter([c0, c1, c2]),
+                piece_types: PerPieceType::from_iter([p0, p1, p2]),
+            };
+            let text = checkboxes.to_string(&ctx);
+            let parsed = parse(&text);
+            let back = FilterCheckboxes::from_filter_expr(&parsed, &ctx)
+                .unwrap_or_else(|| panic!("failed to convert {text:?}"));
+
+            let expected = if [p0, p1, p2].iter().all(|&s| s == Some(false)) {
+                FilterCheckboxes {
+                    colors: PerColor::from_iter([None; 3]),
+                    piece_types: PerPieceType::from_iter([Some(false), Some(false), Some(false)]),
+                }
+            } else {
+                checkboxes.clone()
+            };
+            assert_eq!(back, expected, "text: {text:?}");
+            assert_eq!(back.to_string(&ctx), text);
+        }
+    }
+
+    #[test]
+    fn test_filter_checkboxes_categories_and_some_true() {
+        let colors = PerColor::from_iter(["A", "B"]);
+        let mut hierarchy = PieceTypeHierarchy::new(3);
+        hierarchy.set_piece_type_id("cat/a", PieceType(0)).unwrap();
+        hierarchy.set_piece_type_id("cat/b", PieceType(1)).unwrap();
+        hierarchy.set_piece_type_id("other", PieceType(2)).unwrap();
+        let ctx = (&colors, &hierarchy);
+        let parse_ctx = |s: &str| FilterCheckboxes::from_filter_expr(&parse(s), &ctx);
+
+        let mut checkboxes = FilterCheckboxes {
+            colors: PerColor::from_iter([None, None]),
+            piece_types: PerPieceType::from_iter([None, Some(false), None]),
+        };
+        let text = checkboxes.to_string(&ctx);
+        let back = parse_ctx(&text).unwrap();
+        assert_eq!(back, checkboxes);
+        assert_eq!(back.to_string(&ctx), text);
+
+        let back = parse_ctx("'cat").unwrap();
+        assert_eq!(
+            back.piece_types,
+            PerPieceType::from_iter([None, None, Some(false)])
+        );
+        let back = parse_ctx("!'cat & 'other").unwrap();
+        assert_eq!(
+            back.piece_types,
+            PerPieceType::from_iter([Some(false), Some(false), None])
+        );
+        let back = parse_ctx("'cat/a | 'other").unwrap();
+        assert_eq!(
+            back.piece_types,
+            PerPieceType::from_iter([None, Some(false), None])
+        );
+
+        // `Some(true)` piece types are treated as included, and normalized.
+        checkboxes.piece_types = PerPieceType::from_iter([Some(true), Some(true), None]);
+        assert_eq!(checkboxes.to_string(&ctx), "*");
+        checkboxes.normalize();
+        assert_eq!(
+            checkboxes.piece_types,
+            PerPieceType::from_iter([None, None, None])
+        );
+    }
+
+    #[test]
+    fn test_from_filter_expr() {
+        let colors = PerColor::from_iter(["A", "B", "C"]);
+        let piece_types = PerPieceType::from_iter(["p0", "p1"]);
+        let mut hierarchy = PieceTypeHierarchy::new(2);
+        for (id, &name) in &piece_types {
+            hierarchy.set_piece_type_id(name, id).unwrap();
+        }
+        let ctx = (&colors, &hierarchy);
+        let convert = |s: &str| FilterCheckboxes::from_filter_expr(&parse(s), &ctx);
+
+        let cb = convert("[A] & [B] & ![C]").unwrap();
+        assert_eq!(
+            cb.colors,
+            PerColor::from_iter([Some(true), Some(true), Some(false)])
+        );
+        assert_eq!(cb.piece_types, PerPieceType::from_iter([None, None]));
+
+        let cb = convert("{A | B}").unwrap();
+        assert_eq!(cb.colors, PerColor::from_iter([None, None, Some(false)]));
+
+        let cb = convert("{!$}").unwrap();
+        assert_eq!(
+            cb.colors,
+            PerColor::from_iter([Some(false), Some(false), Some(false)])
+        );
+
+        let cb = convert("!'p0 & 'p1").unwrap();
+        assert_eq!(cb.piece_types, PerPieceType::from_iter([Some(false), None]));
+
+        // Empty selection is canonicalized: all piece types excluded, colors
+        // unconstrained.
+        let cb = convert("[A] & !*").unwrap();
+        assert_eq!(cb.colors, PerColor::from_iter([None, None, None]));
+        assert_eq!(
+            cb.piece_types,
+            PerPieceType::from_iter([Some(false), Some(false)])
+        );
+
+        for bad in [
+            "A",
+            "$",
+            "[A | B]",
+            "[A] | 'p0",
+            "!{A}",
+            "[A] & ![A]",
+            "[Z]",
+            "'unknown",
+            "[A & B]",
+        ] {
+            assert_eq!(convert(bad), None, "expected rejection for {bad:?}");
+        }
+    }
 }

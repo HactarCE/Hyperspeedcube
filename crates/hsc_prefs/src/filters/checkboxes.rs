@@ -17,13 +17,12 @@ impl FilterCheckboxes {
     pub fn eval(&self, puz: &Puzzle) -> StyleMask {
         let mut pieces = PieceMask::new_full(puz.pieces.len());
 
-        // Filter by piece type.
+        // Filter by piece type. `None` and `Some(true)` are both treated as
+        // included; only `Some(false)` excludes a piece type.
         for (piece_type, &state) in self.piece_types.iter().take(puz.piece_types.len()) {
-            if let Some(wants_piece_type) = state {
+            if state == Some(false) {
                 for piece in puz.pieces.iter_keys() {
-                    if pieces.contains(piece)
-                        && (puz.pieces[piece].piece_type == piece_type) != wants_piece_type
-                    {
+                    if pieces.contains(piece) && puz.pieces[piece].piece_type == piece_type {
                         pieces.remove(piece);
                     }
                 }
@@ -44,9 +43,26 @@ impl FilterCheckboxes {
         StyleMask::from_piece_mask(puz, pieces)
     }
 
+    /// Normalizes non-canonical state. Piece types are two-state in practice:
+    /// `None` means included and `Some(false)` means excluded, so `Some(true)`
+    /// is canonicalized to `None`.
+    pub fn normalize(&mut self) {
+        for state in self.piece_types.iter_values_mut() {
+            if *state == Some(true) {
+                *state = None;
+            }
+        }
+    }
+
+    fn included_piece_type_mask(&self) -> PieceTypeMask {
+        PieceTypeMask::from_iter(
+            self.piece_types.len(),
+            self.piece_types.iter_filter(|_, &s| s != Some(false)),
+        )
+    }
+
     pub fn to_filter_expr(&self, ctx: &impl FilterCheckboxesCtx) -> FilterExpr {
         let colors_with_state = |state| self.colors.iter_filter(move |_, &s| s == state);
-        let piece_types_with_state = |state| self.piece_types.iter_filter(move |_, &s| s == state);
 
         let mut big_intersection = vec![];
 
@@ -90,9 +106,8 @@ impl FilterCheckboxes {
         }
 
         // Piece types
-        if self.piece_types.iter_values().any(|&s| s.is_some()) {
-            let piece_type_mask =
-                PieceTypeMask::from_iter(self.piece_types.len(), piece_types_with_state(None));
+        if self.piece_types.iter_values().any(|&s| s == Some(false)) {
+            let piece_type_mask = self.included_piece_type_mask();
             let ret =
                 optimized_piece_type_expr(ctx, ctx.piece_type_hierarchy(), "", &piece_type_mask);
             if let Some(expr) = ret.include {
@@ -103,6 +118,173 @@ impl FilterCheckboxes {
         }
 
         FilterExpr::And(big_intersection).simplify()
+    }
+
+    /// Converts `expr` to an equivalent checkbox state, if it can be
+    /// represented as one.
+    ///
+    /// This is a partial inverse of [`Self::to_filter_expr`]. It returns
+    /// `None` for expressions that cannot be represented using checkbox state
+    /// or that reference unknown colors or piece types.
+    pub fn from_filter_expr(expr: &FilterExpr, ctx: &impl FilterCheckboxesCtx) -> Option<Self> {
+        fn resolve_piece_type_mask(
+            expr: &FilterExpr,
+            hierarchy: &PieceTypeHierarchy,
+            full_mask: &PieceTypeMask,
+        ) -> Option<PieceTypeMask> {
+            match expr {
+                FilterExpr::All => Some(full_mask.clone()),
+                FilterExpr::None => Some(PieceTypeMask::new_empty(full_mask.max_len())),
+                FilterExpr::PieceType(path) => match &hierarchy.get(path)?.contents {
+                    PieceTypeHierarchyNodeContents::Type(ty) => {
+                        Some(PieceTypeMask::from_element(full_mask.max_len(), *ty))
+                    }
+                    PieceTypeHierarchyNodeContents::Category(cat) => Some(cat.types.clone()),
+                },
+                FilterExpr::And(exprs) => {
+                    let mut ret = full_mask.clone();
+                    for e in exprs {
+                        ret &= &resolve_piece_type_mask(e, hierarchy, full_mask)?;
+                    }
+                    Some(ret)
+                }
+                FilterExpr::Or(exprs) => {
+                    let mut ret = PieceTypeMask::new_empty(full_mask.max_len());
+                    for e in exprs {
+                        ret |= &resolve_piece_type_mask(e, hierarchy, full_mask)?;
+                    }
+                    Some(ret)
+                }
+                FilterExpr::Not(e) => {
+                    Some(resolve_piece_type_mask(e, hierarchy, full_mask)?.complement())
+                }
+                _ => None,
+            }
+        }
+
+        fn color_list(expr: &FilterExpr) -> Option<Vec<&str>> {
+            match expr {
+                FilterExpr::Color(name) => Some(vec![name.as_str()]),
+                FilterExpr::Or(exprs) => {
+                    let mut names = Vec::with_capacity(exprs.len());
+                    for e in exprs {
+                        match e {
+                            FilterExpr::Color(name) => names.push(name.as_str()),
+                            _ => return None,
+                        }
+                    }
+                    Some(names)
+                }
+                _ => None,
+            }
+        }
+
+        fn set_color(colors: &mut PerColor<Option<bool>>, id: Color, value: bool) -> Option<()> {
+            match colors[id] {
+                None => {
+                    colors[id] = Some(value);
+                    Some(())
+                }
+                Some(existing) if existing == value => Some(()),
+                Some(_) => None,
+            }
+        }
+
+        let expr = expr.clone().simplify();
+        let color_count = ctx.color_count();
+        let hierarchy = ctx.piece_type_hierarchy();
+        let piece_type_count = hierarchy.types.max_len();
+        let full_piece_type_mask = PieceTypeMask::new_full(piece_type_count);
+
+        let mut colors = PerColor::from_iter(std::iter::repeat_n(None, color_count));
+        let mut piece_type_mask = full_piece_type_mask.clone();
+
+        let color_by_name = |name: &str| -> Option<Color> {
+            Color::iter(color_count).find(|&id| ctx.color_name(id) == name)
+        };
+
+        let conjuncts: Vec<&FilterExpr> = match &expr {
+            FilterExpr::And(exprs) => exprs.iter().collect(),
+            other => vec![other],
+        };
+
+        for conjunct in conjuncts {
+            if let Some(mask) = resolve_piece_type_mask(conjunct, hierarchy, &full_piece_type_mask)
+            {
+                piece_type_mask &= &mask;
+                continue;
+            }
+
+            match conjunct {
+                FilterExpr::Touched(inner) => {
+                    let names = color_list(inner)?;
+                    if names.len() != 1 {
+                        return None;
+                    }
+                    let id = color_by_name(names[0])?;
+                    set_color(&mut colors, id, true)?;
+                }
+                FilterExpr::Not(inner) => {
+                    let FilterExpr::Touched(inner) = &**inner else {
+                        return None;
+                    };
+                    for name in color_list(inner)? {
+                        let id = color_by_name(name)?;
+                        set_color(&mut colors, id, false)?;
+                    }
+                }
+                FilterExpr::Covered(inner) => {
+                    let all_colors_excluded = match &**inner {
+                        FilterExpr::None => true,
+                        FilterExpr::Not(inner) => matches!(&**inner, FilterExpr::AllStickers),
+                        _ => false,
+                    };
+                    if all_colors_excluded {
+                        for id in Color::iter(color_count) {
+                            set_color(&mut colors, id, false)?;
+                        }
+                    } else {
+                        let names = color_list(inner)?;
+                        let mut listed = vec![false; color_count];
+                        for name in names {
+                            let id = color_by_name(name)?;
+                            listed[id.to_index()] = true;
+                        }
+                        for id in Color::iter(color_count) {
+                            if !listed[id.to_index()] {
+                                set_color(&mut colors, id, false)?;
+                            }
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        }
+
+        // Canonicalize empty selection: all piece types excluded and no color
+        // constraints.
+        if piece_type_count > 0 && piece_type_mask.is_empty() {
+            return Some(Self {
+                colors: PerColor::from_iter(std::iter::repeat_n(None, color_count)),
+                piece_types: PerPieceType::from_iter(std::iter::repeat_n(
+                    Some(false),
+                    piece_type_count,
+                )),
+            });
+        }
+
+        let piece_types = PerPieceType::from_iter(PieceType::iter(piece_type_count).map(|ty| {
+            if piece_type_mask.contains(ty) {
+                None
+            } else {
+                Some(false)
+            }
+        }));
+
+        Some(Self {
+            colors,
+            piece_types,
+        })
     }
 
     pub fn to_string(&self, ctx: &impl FilterCheckboxesCtx) -> String {
