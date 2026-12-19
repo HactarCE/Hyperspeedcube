@@ -71,9 +71,9 @@
 //! - `#[kdl(proxy = ...)]` specifies a proxy type, which can be used to
 //!   implement serialization and deserialization for external types.
 //!
-//! For `#[kdl(skip)]` fields, the default value is used to initialize the
-//! field on deserialization. If no `#[kdl(default = ...)]` attribute is
-//! provided, `#[kdl(default)]` is inferred.
+//! For `#[kdl(skip)]` fields, the default value is used to initialize the field
+//! on deserialization. If no `#[kdl(default = ...)]` attribute is provided,
+//! `#[kdl(default)]` is inferred.
 //!
 //! `#[kdl(optional)]` is incompatible with `#[kdl(default)]`, `#[kdl(default =
 //! ...)]`, and argument fields (whether declared with `#[kdl(argument)]` or
@@ -203,8 +203,8 @@
 //! assert!(warnings.is_empty());
 //! ```
 //!
-//! Skipped fields do not need to implement any hyperkdl schema traits, `Default`,
-//! or `PartialEq` when an explicit default is provided:
+//! Skipped fields do not need to implement any hyperkdl schema traits or
+//! `Default` when an explicit default is provided:
 //!
 //! ```
 //! use hyperkdl::NodeContentsSchema;
@@ -279,7 +279,6 @@
 //! - Tuples of values with `#[kdl(child("..."))]`
 //! - Repeated values as separate fields or as a list
 //! - Loosen name overlap restrictions
-//! - Associative maps (indexmap, hashmap, etc.)
 
 #![allow(clippy::unwrap_used)]
 

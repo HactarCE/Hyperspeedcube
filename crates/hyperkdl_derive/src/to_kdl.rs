@@ -108,8 +108,6 @@ fn exec_if_non_default(
     let ident = &field.ident;
     if field.attrs.optional {
         quote! { if let ::std::option::Option::Some(#ident) = #ident { #serialize_field_statements } }
-    } else if let Some(default_value) = &field.attrs.default_value {
-        quote! { if *#ident != #default_value { #serialize_field_statements } }
     } else {
         serialize_field_statements
     }
