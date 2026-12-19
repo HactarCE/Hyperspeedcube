@@ -163,6 +163,17 @@ pub(crate) fn gen_unpack_children(
     }
 }
 
+/// Call a postprocess expression on `value` with the enclosing span and `ctx`.
+#[must_use]
+pub(crate) fn gen_postprocess_call(
+    postprocess: &crate::attrs::PostprocessAttr,
+    value: &TokenStream,
+    span: &TokenStream,
+) -> TokenStream {
+    let expr = &postprocess.expr;
+    quote! { (#expr)(#value, #span, ctx.reborrow()) }
+}
+
 /// Construct a struct or enum variant
 #[must_use]
 pub(crate) fn gen_construct_struct(
@@ -170,7 +181,9 @@ pub(crate) fn gen_construct_struct(
     span: impl ToTokens,
     struct_fields: &syn::Fields,
     kdl_fields: &[KdlField<'_>],
+    postprocess: Option<&crate::attrs::PostprocessAttr>,
 ) -> TokenStream {
+    let span = span.to_token_stream();
     let mut field_tokens = TokenStream::new();
     for field in kdl_fields {
         let ident = &field.ident;
@@ -178,23 +191,30 @@ pub(crate) fn gen_construct_struct(
             field_tokens.append_all(quote! { #field_name: });
         }
 
-        if matches!(field.attrs.style, KdlFieldStyle::Skip) {
+        let field_value = if matches!(field.attrs.style, KdlFieldStyle::Skip) {
             let default_value = field.attrs.default_value.as_ref().unwrap();
-            field_tokens.append_all(quote!(#default_value));
+            quote!(#default_value)
         } else if matches!(field.attrs.style, KdlFieldStyle::Children) || field.attrs.optional {
-            field_tokens.append_all(quote! { #ident });
+            quote! { #ident }
         } else if let Some(default_value) = &field.attrs.default_value {
-            field_tokens.append_all(quote! {
+            quote! {
                 #ident.unwrap_or_else(|| #default_value)
-            });
+            }
         } else {
             let thing_missing = field.human_string();
-            field_tokens.append_all(quote!(
+            quote!(
                 #ident.or_else(|| {
                     ctx.warn_missing(#thing_missing, #span);
                     None
                 })?
-            ));
+            )
+        };
+
+        if let Some(field_postprocess) = &field.attrs.postprocess {
+            let call = gen_postprocess_call(field_postprocess, &field_value, &span);
+            field_tokens.append_all(quote!(#call?));
+        } else {
+            field_tokens.append_all(field_value);
         }
 
         field_tokens.append_all(quote!(,));
@@ -208,5 +228,17 @@ pub(crate) fn gen_construct_struct(
         syn::Fields::Unit => (),
     }
 
-    quote!(Some(#ret))
+    let construct = quote!(Some(#ret));
+    if let Some(postprocess) = postprocess {
+        let value = quote!(value);
+        let call = gen_postprocess_call(postprocess, &value, &span);
+        quote! {
+            match #construct {
+                Some(value) => #call,
+                None => None,
+            }
+        }
+    } else {
+        construct
+    }
 }

@@ -499,6 +499,72 @@ mod tests {
     }
 
     #[test]
+    fn field_postprocess_is_parsed() {
+        use quote::ToTokens;
+
+        let input: syn::DeriveInput = syn::parse_str(
+            "struct S {
+                #[kdl(argument, postprocess = fix_up)]
+                a: i64,
+                #[kdl(argument, postprocess = |v, _span, _ctx| Some(v))]
+                b: i64,
+            }",
+        )
+        .unwrap();
+        let syn::Data::Struct(data) = input.data else {
+            panic!("expected struct");
+        };
+        let fields = parse_fields(&data.fields, None).unwrap();
+        let a = fields[0].attrs.postprocess.as_ref().unwrap();
+        assert_eq!(a.expr.to_token_stream().to_string(), "fix_up");
+        let b = fields[1].attrs.postprocess.as_ref().unwrap();
+        assert!(b.expr.to_token_stream().to_string().contains('|'));
+    }
+
+    #[test]
+    fn duplicate_field_postprocess_is_rejected() {
+        let err = parse_struct_fields(
+            "struct S {
+                #[kdl(argument, postprocess = a, postprocess = b)]
+                x: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "duplicate #[kdl(postprocess = ...)] attribute",
+        );
+    }
+
+    #[test]
+    fn postprocess_is_incompatible_with_skip() {
+        let err = parse_struct_fields(
+            "struct S {
+                #[kdl(skip, postprocess = fix_up)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(postprocess = ...)] is not compatible with #[kdl(skip)]",
+        );
+
+        let err = parse_struct_fields(
+            "#[kdl(field_default = skip)]
+            struct S {
+                #[kdl(postprocess = fix_up)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(postprocess = ...)] is not compatible with #[kdl(field_default = skip)]",
+        );
+    }
+
+    #[test]
     fn duplicate_field_default_is_rejected() {
         let err = parse_struct_fields(
             "#[kdl(field_default = child)]

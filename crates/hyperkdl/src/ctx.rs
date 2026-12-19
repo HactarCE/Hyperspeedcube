@@ -108,7 +108,8 @@ impl<'a> DeserCtx<'a> {
         self.warn(span, format!("missing {thing_missing:?}"));
     }
 
-    fn warn(&mut self, span: SourceSpan, msg: impl fmt::Display) {
+    /// Adds a warning with a custom message.
+    pub fn warn(&mut self, span: SourceSpan, msg: impl fmt::Display) {
         let msg = format!("{msg} at {}", self.path_string());
         self.warnings.push(Warning { span, msg });
     }

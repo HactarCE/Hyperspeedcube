@@ -14,6 +14,8 @@
 //!   Explicit field styles override the default. This attribute is only allowed
 //!   on structs, not enum variants, and `property` and `child` are not allowed
 //!   on tuple structs.
+//! - `#[kdl(postprocess = ...)]` specifies an expression to call after
+//!   deserializing the struct or enum. See the Postprocessing section below.
 //!
 //! ## Field Style
 //!
@@ -70,6 +72,8 @@
 //!   ::std::default::Default::default())]`
 //! - `#[kdl(proxy = ...)]` specifies a proxy type, which can be used to
 //!   implement serialization and deserialization for external types.
+//! - `#[kdl(postprocess = ...)]` specifies an expression to call on the
+//!   deserialized field value. See the Postprocessing section below.
 //!
 //! For `#[kdl(skip)]` fields, the default value is used to initialize the field
 //! on deserialization. If no `#[kdl(default = ...)]` attribute is provided,
@@ -78,7 +82,103 @@
 //! `#[kdl(optional)]` is incompatible with `#[kdl(default)]`, `#[kdl(default =
 //! ...)]`, and argument fields (whether declared with `#[kdl(argument)]` or
 //! inferred from `#[kdl(field_default = argument)]`). `#[kdl(skip)]` is
-//! incompatible with `#[kdl(optional)]` and `#[kdl(proxy = ...)]`.
+//! incompatible with `#[kdl(optional)]`, `#[kdl(proxy = ...)]`, and
+//! `#[kdl(postprocess = ...)]`.
+//!
+//! # Postprocessing
+//!
+//! `#[kdl(postprocess = ...)]` may be placed on a struct, enum, or field. The
+//! expression must evaluate to a function or closure with the signature:
+//!
+//! ```text
+//! fn(value: T, span: hyperkdl::miette::SourceSpan, ctx: hyperkdl::DeserCtx<'_>) -> Option<T>
+//! ```
+//!
+//! It is called after deserialization with `T` being the struct/enum type or
+//! the field's declared type (after any `proxy`). Warnings may be emitted using
+//! `ctx` and `span`, which is the node/document span. Returning `None` fails
+//! deserialization.
+//!
+//! Field postprocesses run in field order during construction, including for
+//! defaulted and `None`/empty values, but are not allowed on `#[kdl(skip)]`
+//! fields. They run before the struct/enum-level postprocess.
+//!
+//! ```
+//! use hyperkdl::{DeserCtx, NodeContentsSchema, NodeSchema};
+//!
+//! fn struct_postprocess(
+//!     mut value: Doubled,
+//!     span: hyperkdl::miette::SourceSpan,
+//!     mut ctx: DeserCtx<'_>,
+//! ) -> Option<Doubled> {
+//!     if value.x < 0 {
+//!         ctx.warn(span, "x must be non-negative");
+//!         return None;
+//!     }
+//!     value.x *= 2;
+//!     Some(value)
+//! }
+//!
+//! fn optional_field_postprocess(
+//!     value: Option<i64>,
+//!     _span: hyperkdl::miette::SourceSpan,
+//!     _ctx: DeserCtx<'_>,
+//! ) -> Option<Option<i64>> {
+//!     Some(Some(value.unwrap_or(5)))
+//! }
+//!
+//! #[derive(Debug, PartialEq, hyperkdl_derive::NodeContents)]
+//! #[kdl(field_default = property, postprocess = struct_postprocess)]
+//! struct Doubled {
+//!     #[kdl(postprocess = |v, _span: hyperkdl::miette::SourceSpan, _ctx: DeserCtx<'_>| Some(v + 1))]
+//!     x: i64,
+//!     #[kdl(optional, postprocess = optional_field_postprocess)]
+//!     y: Option<i64>,
+//! }
+//!
+//! let mut warnings = vec![];
+//! let doc = hyperkdl::kdl::KdlDocument::parse("doubled x=2").unwrap();
+//! let node = &doc.nodes()[0];
+//! let value = Doubled::from_kdl_node_contents(node, DeserCtx::new(&mut warnings)).unwrap();
+//! assert_eq!(value, Doubled { x: 6, y: Some(5) });
+//! assert!(warnings.is_empty());
+//!
+//! let mut warnings = vec![];
+//! let doc = hyperkdl::kdl::KdlDocument::parse("doubled x=-2").unwrap();
+//! let node = &doc.nodes()[0];
+//! assert!(Doubled::from_kdl_node_contents(node, DeserCtx::new(&mut warnings)).is_none());
+//! assert_eq!(warnings.len(), 1);
+//!
+//! fn enum_postprocess(
+//!     value: EnumWithPostprocess,
+//!     _span: hyperkdl::miette::SourceSpan,
+//!     _ctx: DeserCtx<'_>,
+//! ) -> Option<EnumWithPostprocess> {
+//!     Some(value)
+//! }
+//!
+//! #[derive(Debug, PartialEq, hyperkdl_derive::Node)]
+//! #[kdl(postprocess = enum_postprocess)]
+//! enum EnumWithPostprocess {
+//!     #[kdl(name = "a")]
+//!     A { #[kdl(argument)] x: i64 },
+//!     #[kdl(name = "b")]
+//!     B,
+//! }
+//!
+//! let mut warnings = vec![];
+//! let doc = hyperkdl::kdl::KdlDocument::parse("a 5").unwrap();
+//! assert_eq!(
+//!     EnumWithPostprocess::from_kdl_node(&doc.nodes()[0], DeserCtx::new(&mut warnings)).unwrap(),
+//!     EnumWithPostprocess::A { x: 5 },
+//! );
+//! let doc = hyperkdl::kdl::KdlDocument::parse("b").unwrap();
+//! assert_eq!(
+//!     EnumWithPostprocess::from_kdl_node(&doc.nodes()[0], DeserCtx::new(&mut warnings)).unwrap(),
+//!     EnumWithPostprocess::B,
+//! );
+//! assert!(warnings.is_empty());
+//! ```
 //!
 //! # Generics
 //!
@@ -347,6 +447,7 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(doc.span()),
                     &data_struct.fields,
                     &kdl_fields,
+                    struct_attrs.postprocess.as_ref(),
                 ),
             ]);
 
@@ -417,6 +518,7 @@ fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(node.span()),
                     &data_struct.fields,
                     &kdl_fields,
+                    struct_attrs.postprocess.as_ref(),
                 ),
             ]);
 
@@ -503,6 +605,7 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(node.span()),
                     &data_struct.fields,
                     &kdl_fields,
+                    struct_attrs.postprocess.as_ref(),
                 ),
             ]);
 
@@ -548,6 +651,12 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                         "#[kdl(field_default = ...)] is only allowed on structs",
                     ));
                 }
+                if let Some(postprocess) = variant_attrs.postprocess {
+                    return Err(syn::Error::new(
+                        postprocess.span,
+                        "#[kdl(postprocess = ...)] is not allowed on enum variants",
+                    ));
+                }
                 let kdl_fields = crate::fields::parse_fields(&variant.fields, None)?;
 
                 let node_name = variant_attrs.node_name.ok_or_else(|| {
@@ -569,6 +678,7 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                         quote!(node.span()),
                         &variant.fields,
                         &kdl_fields,
+                        None,
                     ),
                 ]);
                 from_kdl_match_arms.append_all(quote! { #node_name => { #match_arm_contents }, });
@@ -587,16 +697,36 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                     .append_all(quote! { #destructuring_pattern => { #match_arm_contents }, });
             }
 
-            let from_kdl_impl = quote!({
-                let mut ctx = ctx.with(::hyperkdl::KeyPathElem::Node(node.name()));
-                match node.name().value() {
-                    #from_kdl_match_arms
-                    node_name => {
-                        ctx.warn_unknown_node_name(node_name, node.span());
-                        None
+            let from_kdl_impl = if let Some(postprocess) = &enum_attrs.postprocess {
+                let span = quote!(node.span());
+                let value = quote!(value);
+                let call = crate::from_kdl::gen_postprocess_call(postprocess, &value, &span);
+                quote!({
+                    let mut ctx = ctx.with(::hyperkdl::KeyPathElem::Node(node.name()));
+                    let value = match node.name().value() {
+                        #from_kdl_match_arms
+                        node_name => {
+                            ctx.warn_unknown_node_name(node_name, node.span());
+                            None
+                        }
+                    };
+                    match value {
+                        Some(value) => #call,
+                        None => None,
                     }
-                }
-            });
+                })
+            } else {
+                quote!({
+                    let mut ctx = ctx.with(::hyperkdl::KeyPathElem::Node(node.name()));
+                    match node.name().value() {
+                        #from_kdl_match_arms
+                        node_name => {
+                            ctx.warn_unknown_node_name(node_name, node.span());
+                            None
+                        }
+                    }
+                })
+            };
             let to_kdl_impl = quote!(match self { #to_kdl_match_arms });
 
             Ok(gen_impl_node_schema(
@@ -811,5 +941,53 @@ mod tests {
             struct S { #[kdl(child(\"a\"))] a: i64, b: i64 }",
         ))
         .unwrap();
+    }
+
+    #[test]
+    fn postprocess_is_accepted_on_structs_and_enums() {
+        gen_kdl_node_contents(parse_input(
+            "#[kdl(postprocess = fix_up)]
+            struct S { #[kdl(argument)] a: i64 }",
+        ))
+        .unwrap();
+
+        gen_kdl_node(parse_input(
+            "#[kdl(postprocess = fix_up)]
+            enum E {
+                #[kdl(name = \"a\")]
+                A { #[kdl(argument)] x: i64 },
+                #[kdl(name = \"b\")]
+                B,
+            }",
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn duplicate_postprocess_is_rejected() {
+        let err = gen_kdl_node_contents(parse_input(
+            "#[kdl(postprocess = a, postprocess = b)]
+            struct S { #[kdl(argument)] x: i64 }",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "duplicate #[kdl(postprocess = ...)] attribute",
+        );
+    }
+
+    #[test]
+    fn postprocess_is_rejected_on_enum_variants() {
+        let err = gen_kdl_node(parse_input(
+            "enum E {
+                #[kdl(name = \"a\", postprocess = fix_up)]
+                A { #[kdl(argument)] x: i64 },
+            }",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(postprocess = ...)] is not allowed on enum variants",
+        );
     }
 }

@@ -31,14 +31,21 @@ pub(crate) struct FieldDefaultAttr {
     pub span: Span,
 }
 
+pub(crate) struct PostprocessAttr {
+    pub expr: syn::Expr,
+    pub span: Span,
+}
+
 pub(crate) struct StructAttrs {
     pub node_name: Option<String>,
     pub field_default: Option<FieldDefaultAttr>,
+    pub postprocess: Option<PostprocessAttr>,
 }
 
 pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<StructAttrs> {
     let mut node_name = None;
     let mut field_default = None;
+    let mut postprocess = None;
     for SpannedKdlAttr { attr, span } in find_kdl_attrs(attrs)? {
         match attr {
             KdlAttr::Name(name) => {
@@ -59,6 +66,15 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
                 }
                 field_default = Some(FieldDefaultAttr { style, span });
             }
+            KdlAttr::Postprocess(expr) => {
+                if postprocess.is_some() {
+                    return Err(syn::Error::new(
+                        span,
+                        "duplicate #[kdl(postprocess = ...)] attribute",
+                    ));
+                }
+                postprocess = Some(PostprocessAttr { expr, span });
+            }
             other => {
                 return Err(syn::Error::new(
                     span,
@@ -70,6 +86,7 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
     Ok(StructAttrs {
         node_name,
         field_default,
+        postprocess,
     })
 }
 
@@ -84,6 +101,8 @@ pub(crate) struct KdlFieldAttrs {
     pub default_value: Option<TokenStream>,
     /// Proxy type to use.
     pub proxy: Option<syn::Type>,
+    /// Function to call on the field value after deserializing.
+    pub postprocess: Option<PostprocessAttr>,
 }
 
 pub(crate) fn parse_kdl_field_attrs(
@@ -96,6 +115,7 @@ pub(crate) fn parse_kdl_field_attrs(
     let mut default_value = None;
     let mut proxy = None;
     let mut proxy_span = None;
+    let mut postprocess = None;
     for SpannedKdlAttr { attr, span } in find_kdl_attrs(&field.attrs)? {
         match attr {
             KdlAttr::Argument => {
@@ -145,6 +165,15 @@ pub(crate) fn parse_kdl_field_attrs(
                 }
                 proxy = Some(ty);
                 proxy_span = Some(span);
+            }
+            KdlAttr::Postprocess(expr) => {
+                if postprocess.is_some() {
+                    return Err(syn::Error::new(
+                        span,
+                        "duplicate #[kdl(postprocess = ...)] attribute",
+                    ));
+                }
+                postprocess = Some(PostprocessAttr { expr, span });
             }
             KdlAttr::Name(_) => {
                 return Err(syn::Error::new(
@@ -241,6 +270,16 @@ pub(crate) fn parse_kdl_field_attrs(
                 },
             ));
         }
+        if let Some(postprocess) = &postprocess {
+            return Err(syn::Error::new(
+                postprocess.span,
+                if inferred_from_field_default {
+                    "#[kdl(postprocess = ...)] is not compatible with #[kdl(field_default = skip)]"
+                } else {
+                    "#[kdl(postprocess = ...)] is not compatible with #[kdl(skip)]"
+                },
+            ));
+        }
         if default_value.is_none() {
             let ty = &field.ty;
             default_value = Some(quote!(<#ty as ::std::default::Default>::default()));
@@ -252,6 +291,7 @@ pub(crate) fn parse_kdl_field_attrs(
         optional: optional_span.is_some(),
         default_value,
         proxy,
+        postprocess,
     })
 }
 
@@ -320,6 +360,14 @@ fn find_kdl_attrs(attrs: &[syn::Attribute]) -> syn::Result<Vec<SpannedKdlAttr>> 
                     }
                 }
                 "proxy" => KdlAttr::Proxy(meta.value()?.parse()?),
+                "postprocess" => {
+                    let value = meta.value()?;
+                    let expr: syn::Expr = value.parse()?;
+                    if !is_end_of_attr(&value) {
+                        return Err(value.error("#[kdl(postprocess = ...)] requires an expression"));
+                    }
+                    KdlAttr::Postprocess(expr)
+                }
                 "field_default" => KdlAttr::FieldDefault(parse_field_default(&meta)?),
                 key => {
                     return Err(meta.error(format!("unknown #[kdl(...)] attribute {key:?}")));
@@ -406,6 +454,7 @@ enum KdlAttr {
     Optional,
     Default(Option<syn::Expr>),
     Proxy(syn::Type),
+    Postprocess(syn::Expr),
 
     FieldDefault(KdlFieldDefault),
 }
@@ -424,6 +473,9 @@ impl fmt::Display for KdlAttr {
                 write!(f, "#[kdl(default = {})]", expr.to_token_stream())
             }
             KdlAttr::Proxy(ty) => write!(f, "#[kdl(proxy = {})]", ty.to_token_stream()),
+            KdlAttr::Postprocess(expr) => {
+                write!(f, "#[kdl(postprocess = {})]", expr.to_token_stream())
+            }
             KdlAttr::FieldDefault(style) => write!(f, "#[kdl(field_default = {style})]"),
         }
     }
