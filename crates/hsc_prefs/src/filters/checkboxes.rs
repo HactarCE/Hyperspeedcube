@@ -113,11 +113,11 @@ impl FilterCheckboxes {
             if let Some(expr) = ret.include {
                 big_intersection.push(expr);
             } else {
-                return FilterExpr::None;
+                big_intersection.push(FilterExpr::None);
             }
         }
 
-        FilterExpr::And(big_intersection).simplify()
+        FilterExpr::And(big_intersection).simplify(false)
     }
 
     /// Converts `expr` to an equivalent checkbox state, if it can be
@@ -190,7 +190,7 @@ impl FilterCheckboxes {
             }
         }
 
-        let expr = expr.clone().simplify();
+        let expr = expr.clone().simplify(false);
         let color_count = ctx.color_count();
         let hierarchy = ctx.piece_type_hierarchy();
         let piece_type_count = hierarchy.types.max_len();
@@ -259,18 +259,6 @@ impl FilterCheckboxes {
                 }
                 _ => return None,
             }
-        }
-
-        // Canonicalize empty selection: all piece types excluded and no color
-        // constraints.
-        if piece_type_count > 0 && piece_type_mask.is_empty() {
-            return Some(Self {
-                colors: PerColor::from_iter(std::iter::repeat_n(None, color_count)),
-                piece_types: PerPieceType::from_iter(std::iter::repeat_n(
-                    Some(false),
-                    piece_type_count,
-                )),
-            });
         }
 
         let piece_types = PerPieceType::from_iter(PieceType::iter(piece_type_count).map(|ty| {

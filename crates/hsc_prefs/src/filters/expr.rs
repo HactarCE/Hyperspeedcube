@@ -100,17 +100,29 @@ impl FilterExpr {
         }
     }
 
-    /// Apply basic simplifications.
-    pub fn simplify(self) -> Self {
+    /// Apply basic simplifications:
+    ///
+    /// - Flatten nested `&`/`|`
+    /// - Cancel nested `!`
+    /// - DeMorgan's laws
+    /// - If `full`: simplify `a & *`, `a & !*`, `a | *`, or `a | !*`
+    ///
+    /// The non-`full` mode is present in order to maintain lossless conversion
+    /// roundtrip from checkboxes to filter expressions and back.
+    pub fn simplify(self, full: bool) -> Self {
         match self {
-            Self::And(exprs) => Self::simplify_intersection(exprs),
-            Self::Or(exprs) => Self::simplify_union(exprs),
-            Self::Not(inner) => inner.simplify().simplify_complement(),
-            Self::Touched(inner) => match inner.simplify() {
+            Self::And(exprs) => {
+                Self::simplify_intersection(exprs.into_iter().map(|e| e.simplify(full)), full)
+            }
+            Self::Or(exprs) => {
+                Self::simplify_union(exprs.into_iter().map(|e| e.simplify(full)), full)
+            }
+            Self::Not(inner) => inner.simplify(full).simplify_complement(full),
+            Self::Touched(inner) => match inner.simplify(full) {
                 Self::None => Self::None,
                 other => Self::Touched(Box::new(other)),
             },
-            Self::Covered(inner) => match inner.simplify() {
+            Self::Covered(inner) => match inner.simplify(full) {
                 Self::All | Self::AllStickers => Self::All,
                 other => Self::Covered(Box::new(other)),
             },
@@ -118,13 +130,13 @@ impl FilterExpr {
             other => other, // Can't simplify anything else
         }
     }
-    /// Simplifies an intersection of expressions.
-    fn simplify_intersection(exprs: impl IntoIterator<Item = Self>) -> Self {
+    /// Simplifies an intersection of already-simplified expressions.
+    fn simplify_intersection(exprs: impl IntoIterator<Item = Self>, full: bool) -> Self {
         let mut operands = vec![];
         for e in exprs {
-            match e.simplify() {
-                Self::None => return Self::None,
-                Self::All => (),
+            match e {
+                Self::None if full => return Self::None,
+                Self::All if full => (),
 
                 // does not contain `None` or `All`
                 Self::And(args) => operands.extend(args),
@@ -138,13 +150,13 @@ impl FilterExpr {
             take_exactly_one(operands).unwrap_or_else(Self::And)
         }
     }
-    /// Simplifies a union of expressions.
-    fn simplify_union(exprs: impl IntoIterator<Item = Self>) -> Self {
+    /// Simplifies a union of already-simplified expressions.
+    fn simplify_union(exprs: impl IntoIterator<Item = Self>, full: bool) -> Self {
         let mut operands = vec![];
         for e in exprs {
-            match e.simplify() {
-                Self::None => (),
-                Self::All => return Self::All,
+            match e {
+                Self::None if full => (),
+                Self::All if full => return Self::All,
 
                 // does not contain `None` or `All`
                 Self::Or(args) => operands.extend(args),
@@ -158,20 +170,21 @@ impl FilterExpr {
             take_exactly_one(operands).unwrap_or_else(Self::Or)
         }
     }
-    /// Takes the complement of an expression, then simplifies it.
-    fn simplify_complement(self) -> Self {
+    /// Takes the complement of an already-simplified expression.
+    fn simplify_complement(self, full: bool) -> Self {
         match self {
             Self::None => Self::All,
             Self::All => Self::None,
 
             // De Morgan's laws
             Self::And(exprs) => {
-                Self::simplify_union(exprs.into_iter().map(Self::simplify_complement))
+                Self::simplify_union(exprs.into_iter().map(|e| e.simplify_complement(full)), full)
             }
-            Self::Or(exprs) => {
-                Self::simplify_intersection(exprs.into_iter().map(Self::simplify_complement))
-            }
-            Self::Not(e) => e.simplify(),
+            Self::Or(exprs) => Self::simplify_intersection(
+                exprs.into_iter().map(|e| e.simplify_complement(full)),
+                full,
+            ),
+            Self::Not(e) => *e,
 
             other => Self::Not(Box::new(other)),
         }
@@ -514,9 +527,9 @@ mod tests {
         assert_eq!("{E}", s(&checkboxes));
 
         checkboxes.piece_types[PieceType(0)] = Some(false);
-        assert_eq!("{E} & !'p0", s(&checkboxes));
+        assert_eq!("{E} & * & !'p0", s(&checkboxes));
         checkboxes.piece_types[PieceType(1)] = Some(false);
-        assert_eq!("{E} & !'p0 & !'p1", s(&checkboxes));
+        assert_eq!("{E} & * & !'p0 & !'p1", s(&checkboxes));
         checkboxes.piece_types[PieceType(2)] = Some(false);
         assert_eq!("{E} & ('p3 | 'p4 | 'p5)", s(&checkboxes));
         checkboxes.piece_types[PieceType(3)] = Some(false);
@@ -524,7 +537,7 @@ mod tests {
         checkboxes.piece_types[PieceType(4)] = Some(false);
         assert_eq!("{E} & 'p5", s(&checkboxes));
         checkboxes.piece_types[PieceType(5)] = Some(false);
-        assert_eq!("!*", s(&checkboxes));
+        assert_eq!("{E} & !*", s(&checkboxes));
     }
 
     #[test]
@@ -573,7 +586,10 @@ mod tests {
         println!("Testing {s2:?} identity");
         assert_eq!("A & (B | !'c & [D | E]) & !!H", expr2.to_string());
         println!("Testing {s2:?} simplifies");
-        assert_eq!("A & (B | !'c & [D | E]) & H", expr2.simplify().to_string());
+        assert_eq!(
+            "A & (B | !'c & [D | E]) & H",
+            expr2.simplify(true).to_string()
+        );
 
         assert_eq!("A | B & !'c", parse("(A | (B & (!'c)))").to_string());
         assert_eq!(parse("A | B & !'c"), parse("A | (B & !'c)"),);
@@ -596,12 +612,12 @@ mod tests {
 
     #[test]
     fn test_filter_expr_simplify() {
-        assert_eq!("A", parse("* & A").simplify().to_string());
-        assert_eq!("!*", parse("!* | !*").simplify().to_string());
-        assert_eq!("*", parse("{$}").simplify().to_string());
-        assert_eq!("*", parse("{*}").simplify().to_string());
-        assert_eq!("!*", parse("[!*]").simplify().to_string());
-        assert_eq!("A", parse("!(!A)").simplify().to_string());
+        assert_eq!("A", parse("* & A").simplify(true).to_string());
+        assert_eq!("!*", parse("!* | !*").simplify(true).to_string());
+        assert_eq!("*", parse("{$}").simplify(true).to_string());
+        assert_eq!("*", parse("{*}").simplify(true).to_string());
+        assert_eq!("!*", parse("[!*]").simplify(true).to_string());
+        assert_eq!("A", parse("!(!A)").simplify(true).to_string());
     }
 
     #[test]
@@ -633,15 +649,7 @@ mod tests {
             let back = FilterCheckboxes::from_filter_expr(&parsed, &ctx)
                 .unwrap_or_else(|| panic!("failed to convert {text:?}"));
 
-            let expected = if [p0, p1, p2].iter().all(|&s| s == Some(false)) {
-                FilterCheckboxes {
-                    colors: PerColor::from_iter([None; 3]),
-                    piece_types: PerPieceType::from_iter([Some(false), Some(false), Some(false)]),
-                }
-            } else {
-                checkboxes.clone()
-            };
-            assert_eq!(back, expected, "text: {text:?}");
+            assert_eq!(back, checkboxes, "text: {text:?}");
             assert_eq!(back.to_string(&ctx), text);
         }
     }
@@ -721,13 +729,31 @@ mod tests {
         let cb = convert("!'p0 & 'p1").unwrap();
         assert_eq!(cb.piece_types, PerPieceType::from_iter([Some(false), None]));
 
-        // Empty selection is canonicalized: all piece types excluded, colors
-        // unconstrained.
+        // Empty selection preserves explicit color constraints.
         let cb = convert("[A] & !*").unwrap();
+        assert_eq!(cb.colors, PerColor::from_iter([Some(true), None, None]));
+        assert_eq!(
+            cb.piece_types,
+            PerPieceType::from_iter([Some(false), Some(false)])
+        );
+        let cb = convert("!*").unwrap();
         assert_eq!(cb.colors, PerColor::from_iter([None, None, None]));
         assert_eq!(
             cb.piece_types,
             PerPieceType::from_iter([Some(false), Some(false)])
+        );
+
+        // Color constraints survive alongside an empty piece-type mask, and
+        // the text is lossless for that state too.
+        let cb = FilterCheckboxes {
+            colors: PerColor::from_iter([Some(true), Some(false), None]),
+            piece_types: PerPieceType::from_iter([Some(false), Some(false)]),
+        };
+        let text = cb.to_string(&ctx);
+        assert_eq!(text, "[A] & ![B] & !*");
+        assert_eq!(
+            FilterCheckboxes::from_filter_expr(&parse(&text), &ctx),
+            Some(cb)
         );
 
         for bad in [
