@@ -12,6 +12,7 @@ pub(crate) enum KdlFieldDefault {
     Argument,
     Property,
     Child,
+    Skip,
 }
 impl fmt::Display for KdlFieldDefault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -19,6 +20,7 @@ impl fmt::Display for KdlFieldDefault {
             Self::Argument => "argument",
             Self::Property => "property",
             Self::Child => "child",
+            Self::Skip => "skip",
         })
     }
 }
@@ -94,6 +96,7 @@ pub(crate) fn parse_kdl_field_attrs(
     let mut optional_span = None;
     let mut default_value = None;
     let mut proxy = None;
+    let mut proxy_span = None;
     for SpannedKdlAttr { attr, span } in find_kdl_attrs(&field.attrs)? {
         match attr {
             KdlAttr::Argument => {
@@ -108,6 +111,9 @@ pub(crate) fn parse_kdl_field_attrs(
             }
             KdlAttr::Children => {
                 set_style(&mut style, KdlFieldStyle::Children, span)?;
+            }
+            KdlAttr::Skip => {
+                set_style(&mut style, KdlFieldStyle::Skip, span)?;
             }
             KdlAttr::Optional => {
                 if optional {
@@ -140,6 +146,7 @@ pub(crate) fn parse_kdl_field_attrs(
                     ));
                 }
                 proxy = Some(ty);
+                proxy_span = Some(span);
             }
             KdlAttr::Name(_) => {
                 return Err(syn::Error::new(
@@ -194,6 +201,7 @@ pub(crate) fn parse_kdl_field_attrs(
                         )
                     })?)
                 }
+                KdlFieldDefault::Skip => KdlFieldStyle::Skip,
             };
             (style, true)
         }
@@ -208,6 +216,33 @@ pub(crate) fn parse_kdl_field_attrs(
                 "#[kdl(optional)] is not compatible with #[kdl(argument)]"
             },
         ));
+    }
+
+    if matches!(style, KdlFieldStyle::Skip) {
+        if optional {
+            return Err(syn::Error::new(
+                optional_span.unwrap_or_else(Span::call_site),
+                if inferred_from_field_default {
+                    "#[kdl(optional)] is not compatible with #[kdl(field_default = skip)]"
+                } else {
+                    "#[kdl(optional)] is not compatible with #[kdl(skip)]"
+                },
+            ));
+        }
+        if proxy.is_some() {
+            return Err(syn::Error::new(
+                proxy_span.unwrap_or_else(|| field.span()),
+                if inferred_from_field_default {
+                    "#[kdl(proxy = ...)] is not compatible with #[kdl(field_default = skip)]"
+                } else {
+                    "#[kdl(proxy = ...)] is not compatible with #[kdl(skip)]"
+                },
+            ));
+        }
+        if default_value.is_none() {
+            let ty = &field.ty;
+            default_value = Some(quote!(<#ty as ::std::default::Default>::default()));
+        }
     }
 
     Ok(KdlFieldAttrs {
@@ -264,6 +299,10 @@ fn find_kdl_attrs(attrs: &[syn::Attribute]) -> syn::Result<Vec<SpannedKdlAttr>> 
                 "children" => {
                     parse_path_only(&meta, "children")?;
                     KdlAttr::Children
+                }
+                "skip" => {
+                    parse_path_only(&meta, "skip")?;
+                    KdlAttr::Skip
                 }
                 "optional" => {
                     parse_path_only(&meta, "optional")?;
@@ -328,10 +367,11 @@ fn parse_field_default(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<Kdl
         "argument" => Ok(KdlFieldDefault::Argument),
         "property" => Ok(KdlFieldDefault::Property),
         "child" => Ok(KdlFieldDefault::Child),
+        "skip" => Ok(KdlFieldDefault::Skip),
         other => Err(syn::Error::new(
             ident.span(),
             format!(
-                "invalid #[kdl(field_default = ...)] value {other:?}; expected `argument`, `property`, or `child`"
+                "invalid #[kdl(field_default = ...)] value {other:?}; expected `argument`, `property`, `child`, or `skip`"
             ),
         )),
     }
@@ -359,6 +399,7 @@ enum KdlAttr {
     Property(String),
     Child(String),
     Children,
+    Skip,
 
     Optional,
     Default(Option<syn::Expr>),
@@ -374,6 +415,7 @@ impl fmt::Display for KdlAttr {
             KdlAttr::Property(name) => write!(f, "#[kdl(property({name:?}))]"),
             KdlAttr::Child(name) => write!(f, "#[kdl(child({name:?}))]"),
             KdlAttr::Children => write!(f, "#[kdl(children)]"),
+            KdlAttr::Skip => write!(f, "#[kdl(skip)]"),
             KdlAttr::Optional => write!(f, "#[kdl(optional)]"),
             KdlAttr::Default(None) => write!(f, "#[kdl(default)]"),
             KdlAttr::Default(Some(expr)) => {

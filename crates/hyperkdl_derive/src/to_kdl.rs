@@ -11,6 +11,12 @@ pub(crate) fn gen_destructure_struct_pattern(
     kdl_fields: &[KdlField<'_>],
 ) -> TokenStream {
     let field_tokens = TokenStream::from_iter(kdl_fields.iter().map(|field| {
+        if matches!(field.attrs.style, KdlFieldStyle::Skip) {
+            return match &field.field.ident {
+                Some(field_name) => quote! { #field_name: _, },
+                None => quote! { _, },
+            };
+        }
         let ident = &field.ident;
         match &field.field.ident {
             Some(field_name) => quote! { #field_name: #ident, },
@@ -52,7 +58,7 @@ pub(crate) fn gen_construct_node(
                     quote! { node.push((#name, #func(#ident))); },
                 ));
             }
-            KdlFieldStyle::ChildNode(_) | KdlFieldStyle::Children => (),
+            KdlFieldStyle::ChildNode(_) | KdlFieldStyle::Children | KdlFieldStyle::Skip => (),
         }
     }
     ret.append_all(gen_pack_node_children(kdl_fields));
@@ -73,7 +79,7 @@ pub(crate) fn gen_pack_node_children(kdl_fields: &[KdlField<'_>]) -> TokenStream
     for field in kdl_fields {
         let ident = &field.ident;
         match &field.attrs.style {
-            KdlFieldStyle::Argument(_) | KdlFieldStyle::Property(_) => (),
+            KdlFieldStyle::Argument(_) | KdlFieldStyle::Property(_) | KdlFieldStyle::Skip => (),
             KdlFieldStyle::ChildNode(name) => {
                 let func = field.proxy_fn("NodeContentsSchema", "to_kdl_node_with_name");
                 ret.append_all(exec_if_non_default(

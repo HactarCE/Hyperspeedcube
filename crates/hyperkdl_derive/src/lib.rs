@@ -9,16 +9,16 @@
 //!   variant (required for `#[derive(Node)]`).
 //! - `#[kdl(field_default = ...)]` specifies the default field style for fields
 //!   without an explicit field style attribute. The value may be `argument`,
-//!   `property`, or `child`. For `property` and `child`, the property key or
-//!   child node name is the field name with any `r#` prefix removed. Explicit
-//!   field styles override the default. This attribute is only allowed on
-//!   structs, not enum variants, and `property` and `child` are not allowed on
-//!   tuple structs.
+//!   `property`, `child`, or `skip`. For `property` and `child`, the property
+//!   key or child node name is the field name with any `r#` prefix removed.
+//!   Explicit field styles override the default. This attribute is only allowed
+//!   on structs, not enum variants, and `property` and `child` are not allowed
+//!   on tuple structs.
 //!
 //! ## Field Style
 //!
 //! Each field of a struct or enum must have a `#[kdl(...)]` attribute
-//! specifying how the field style, unless the enclosing struct has a
+//! specifying the field style, unless the enclosing struct has a
 //! `#[kdl(field_default = ...)]` attribute.
 //!
 //! At most one of the following attributes are allowed on fields containing
@@ -44,8 +44,14 @@
 //! - `#[kdl(children)]` specifies that the field should be serialized as a list
 //!   of child nodes.
 //!
+//! The following attribute is allowed on fields of any type:
+//!
+//! - `#[kdl(skip)]` specifies that the field should not be serialized or
+//!   deserialized. On deserialization it is initialized from its default value.
+//!   Skipped fields do not need to implement any hyperkdl schema trait.
+//!
 //! Every field must specify a field style attribute (`argument`, `property`,
-//! `child`, or `children`).
+//! `child`, `children`, or `skip`).
 //!
 //! Within one struct or enum variant, no two fields may have the same property
 //! name or child node name. Only one field may have the `#[kdl(children)]`
@@ -65,9 +71,14 @@
 //! - `#[kdl(proxy = ...)]` specifies a proxy type, which can be used to
 //!   implement serialization and deserialization for external types.
 //!
+//! For `#[kdl(skip)]` fields, the default value is used to initialize the
+//! field on deserialization. If no `#[kdl(default = ...)]` attribute is
+//! provided, `#[kdl(default)]` is inferred.
+//!
 //! `#[kdl(optional)]` is incompatible with `#[kdl(default)]`, `#[kdl(default =
 //! ...)]`, and argument fields (whether declared with `#[kdl(argument)]` or
-//! inferred from `#[kdl(field_default = argument)]`).
+//! inferred from `#[kdl(field_default = argument)]`). `#[kdl(skip)]` is
+//! incompatible with `#[kdl(optional)]` and `#[kdl(proxy = ...)]`.
 //!
 //! # Generics
 //!
@@ -106,6 +117,8 @@
 //! struct UvStruct {
 //!     u: i64,
 //!     v: i64,
+//!     #[kdl(skip)]
+//!     scratch: String,
 //! }
 //!
 //! // `name` is only used for `Node`; ignored for `NodeContents`
@@ -149,6 +162,7 @@
 //!                 field4: UvStruct {
 //!                     u: 1920,
 //!                     v: 1080,
+//!                     scratch: String::new(),
 //!                 },
 //!                 remaining_children: vec![
 //!                     NamedStruct(10),
@@ -186,6 +200,77 @@
 //! .unwrap();
 //!
 //! assert_eq!(expected, deserialized);
+//! assert!(warnings.is_empty());
+//! ```
+//!
+//! Skipped fields do not need to implement any hyperkdl schema traits, `Default`,
+//! or `PartialEq` when an explicit default is provided:
+//!
+//! ```
+//! use hyperkdl::NodeContentsSchema;
+//!
+//! struct NotSerializable(i32);
+//!
+//! #[derive(hyperkdl_derive::NodeContents)]
+//! struct Holder {
+//!     #[kdl(skip)]
+//!     inferred: Option<i32>,
+//!     #[kdl(skip, default = NotSerializable(5))]
+//!     hidden: NotSerializable,
+//! }
+//!
+//! let mut warnings = vec![];
+//! let holder = Holder::from_kdl_node_contents(
+//!     &hyperkdl::kdl::KdlNode::new("holder"),
+//!     hyperkdl::DeserCtx::new(&mut warnings),
+//! )
+//! .unwrap();
+//! assert_eq!(holder.inferred, None);
+//! assert_eq!(holder.hidden.0, 5);
+//! assert!(holder.to_kdl_node_with_name("holder").entries().is_empty());
+//! assert!(warnings.is_empty());
+//!
+//! // Input matching a skipped field is reported as unknown.
+//! let doc = hyperkdl::kdl::KdlDocument::parse("holder hidden=3").unwrap();
+//! let mut warnings = vec![];
+//! let holder = Holder::from_kdl_node_contents(
+//!     &doc.nodes()[0],
+//!     hyperkdl::DeserCtx::new(&mut warnings),
+//! )
+//! .unwrap();
+//! assert_eq!(holder.hidden.0, 5);
+//! assert!(!warnings.is_empty());
+//! ```
+//!
+//! `#[kdl(field_default = skip)]` works on tuple structs and with
+//! `#[derive(Doc)]`:
+//!
+//! ```
+//! use hyperkdl::{DocSchema, NodeContentsSchema};
+//!
+//! #[derive(hyperkdl_derive::NodeContents)]
+//! #[kdl(field_default = skip)]
+//! struct TupleStruct(#[kdl(argument)] i64, Option<i32>);
+//!
+//! #[derive(hyperkdl_derive::Doc)]
+//! #[kdl(field_default = skip)]
+//! struct Root {
+//!     #[kdl(child("thing"))]
+//!     thing: i64,
+//!     cache: String,
+//! }
+//!
+//! let mut warnings = vec![];
+//! let node = hyperkdl::kdl::KdlNode::new("tuple");
+//! assert!(TupleStruct::from_kdl_node_contents(&node, hyperkdl::DeserCtx::new(&mut warnings)).is_none());
+//! assert_eq!(warnings.len(), 1);
+//!
+//! let mut warnings = vec![];
+//! let doc = hyperkdl::kdl::KdlDocument::parse("thing 4").unwrap();
+//! let root = Root::from_kdl_doc(&doc, hyperkdl::DeserCtx::new(&mut warnings)).unwrap();
+//! assert_eq!(root.thing, 4);
+//! assert_eq!(root.cache, "");
+//! assert!(root.to_kdl_doc().nodes().len() == 1);
 //! assert!(warnings.is_empty());
 //! ```
 //!
@@ -238,11 +323,14 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
             let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
             validate_field_default(struct_attrs.field_default, &data_struct.fields)?;
             if let Some(field_default) = struct_attrs.field_default
-                && !matches!(field_default.style, crate::attrs::KdlFieldDefault::Child)
+                && !matches!(
+                    field_default.style,
+                    crate::attrs::KdlFieldDefault::Child | crate::attrs::KdlFieldDefault::Skip
+                )
             {
                 return Err(syn::Error::new(
                     field_default.span,
-                    "only #[kdl(field_default = child)] is allowed with #[derive(Doc)]",
+                    "only #[kdl(field_default = child)] and #[kdl(field_default = skip)] are allowed with #[derive(Doc)]",
                 ));
             }
             let kdl_fields: Vec<KdlField<'_>> =
@@ -612,7 +700,10 @@ fn validate_field_default(
 ) -> syn::Result<()> {
     if let Some(field_default) = field_default
         && matches!(fields, syn::Fields::Unnamed(_))
-        && !matches!(field_default.style, crate::attrs::KdlFieldDefault::Argument)
+        && !matches!(
+            field_default.style,
+            crate::attrs::KdlFieldDefault::Argument | crate::attrs::KdlFieldDefault::Skip
+        )
     {
         return Err(syn::Error::new(
             field_default.span,
@@ -688,10 +779,16 @@ mod tests {
             struct S(i64);",
         ))
         .unwrap();
+
+        gen_kdl_node_contents(parse_input(
+            "#[kdl(field_default = skip)]
+            struct S(#[kdl(argument)] i64);",
+        ))
+        .unwrap();
     }
 
     #[test]
-    fn doc_only_allows_child_field_default() {
+    fn doc_field_default_allows_child_and_skip() {
         for style in ["argument", "property"] {
             let err = gen_kdl_doc(parse_input(&format!(
                 "#[kdl(field_default = {style})]
@@ -700,8 +797,20 @@ mod tests {
             .unwrap_err();
             assert_eq!(
                 err.to_string(),
-                "only #[kdl(field_default = child)] is allowed with #[derive(Doc)]",
+                "only #[kdl(field_default = child)] and #[kdl(field_default = skip)] are allowed with #[derive(Doc)]",
             );
         }
+
+        gen_kdl_doc(parse_input(
+            "#[kdl(field_default = child)]
+            struct S { a: i64, #[kdl(skip)] b: i64 }",
+        ))
+        .unwrap();
+
+        gen_kdl_doc(parse_input(
+            "#[kdl(field_default = skip)]
+            struct S { #[kdl(child(\"a\"))] a: i64, b: i64 }",
+        ))
+        .unwrap();
     }
 }

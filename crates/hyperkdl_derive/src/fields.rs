@@ -19,6 +19,7 @@ impl KdlField<'_> {
             KdlFieldStyle::Property(k) => format!("property {k:?}"),
             KdlFieldStyle::ChildNode(k) => format!("child node {k:?}"),
             KdlFieldStyle::Children => "children".to_string(),
+            KdlFieldStyle::Skip => "skipped field".to_string(),
         }
     }
 
@@ -83,6 +84,8 @@ pub(crate) enum KdlFieldStyle {
     ChildNode(String),
     /// Multiple children
     Children,
+    /// Do not represent in KDL
+    Skip,
 }
 
 pub(crate) fn parse_fields(
@@ -134,7 +137,7 @@ pub(crate) fn parse_fields(
                 }
                 children_field = Some(field);
             }
-            KdlFieldStyle::Argument(_) => (),
+            KdlFieldStyle::Argument(_) | KdlFieldStyle::Skip => (),
         }
     }
 
@@ -145,11 +148,11 @@ pub(crate) fn assert_only_children(fields: &[KdlField<'_>]) -> syn::Result<()> {
     for field in fields {
         if !matches!(
             field.attrs.style,
-            KdlFieldStyle::ChildNode(_) | KdlFieldStyle::Children
+            KdlFieldStyle::ChildNode(_) | KdlFieldStyle::Children | KdlFieldStyle::Skip
         ) {
             return Err(syn::Error::new_spanned(
                 field.field,
-                "only #[kdl(child(...))] and #[kdl(children)] are allowed with #[derive(Doc)]",
+                "only #[kdl(child(...))], #[kdl(children)], and #[kdl(skip)] are allowed with #[derive(Doc)]",
             ));
         }
     }
@@ -366,7 +369,132 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err.to_string(),
-            "invalid #[kdl(field_default = ...)] value \"children\"; expected `argument`, `property`, or `child`",
+            "invalid #[kdl(field_default = ...)] value \"children\"; expected `argument`, `property`, `child`, or `skip`",
+        );
+    }
+
+    #[test]
+    fn skip_is_parsed_and_infers_default() {
+        let input: syn::DeriveInput = syn::parse_str(
+            "struct S {
+                #[kdl(skip)]
+                a: String,
+                #[kdl(skip, default = 42)]
+                b: i64,
+            }",
+        )
+        .unwrap();
+        let syn::Data::Struct(data) = input.data else {
+            panic!("expected struct");
+        };
+        let fields = parse_fields(&data.fields, None).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .map(KdlField::human_string)
+                .collect::<Vec<_>>(),
+            ["skipped field", "skipped field"],
+        );
+        let a_default = fields[0].attrs.default_value.as_ref().unwrap().to_string();
+        assert!(a_default.contains("Default"), "{a_default}");
+        let b_default = fields[1].attrs.default_value.as_ref().unwrap().to_string();
+        assert_eq!(b_default, "42");
+    }
+
+    #[test]
+    fn skip_does_not_consume_argument_index() {
+        let fields = parse_struct_fields(
+            "#[kdl(field_default = argument)]
+            struct S {
+                #[kdl(skip)]
+                a: i64,
+                b: i64,
+            }",
+        )
+        .unwrap();
+        assert_eq!(fields, ["skipped field", "argument #1"]);
+    }
+
+    #[test]
+    fn field_default_skip_applies_to_fields() {
+        let fields = parse_struct_fields(
+            "#[kdl(field_default = skip)]
+            struct S {
+                a: i64,
+                #[kdl(argument)]
+                b: i64,
+            }",
+        )
+        .unwrap();
+        assert_eq!(fields, ["skipped field", "argument #1"]);
+    }
+
+    #[test]
+    fn skip_is_rejected_on_structs() {
+        let err = parse_struct_fields(
+            "#[kdl(skip)]
+            struct S {
+                #[kdl(skip)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "invalid attribute #[kdl(skip)] for struct");
+    }
+
+    #[test]
+    fn skip_is_incompatible_with_optional() {
+        let err = parse_struct_fields(
+            "struct S {
+                #[kdl(skip, optional)]
+                a: Option<i64>,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(optional)] is not compatible with #[kdl(skip)]",
+        );
+
+        let err = parse_struct_fields(
+            "#[kdl(field_default = skip)]
+            struct S {
+                #[kdl(optional)]
+                a: Option<i64>,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(optional)] is not compatible with #[kdl(field_default = skip)]",
+        );
+    }
+
+    #[test]
+    fn skip_is_incompatible_with_proxy() {
+        let err = parse_struct_fields(
+            "struct S {
+                #[kdl(skip, proxy = MyProxy)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(proxy = ...)] is not compatible with #[kdl(skip)]",
+        );
+
+        let err = parse_struct_fields(
+            "#[kdl(field_default = skip)]
+            struct S {
+                #[kdl(proxy = MyProxy)]
+                a: i64,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(proxy = ...)] is not compatible with #[kdl(field_default = skip)]",
         );
     }
 

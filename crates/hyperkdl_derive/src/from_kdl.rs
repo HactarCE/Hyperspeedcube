@@ -39,6 +39,7 @@ pub(crate) fn gen_field_variables(fields: &[KdlField<'_>]) -> TokenStream {
                     let mut #ident: #ty = ::std::vec::Vec::new();
                 });
             }
+            KdlFieldStyle::Skip => (),
         }
     }
     ret
@@ -177,7 +178,10 @@ pub(crate) fn gen_construct_struct(
             field_tokens.append_all(quote! { #field_name: });
         }
 
-        if matches!(field.attrs.style, KdlFieldStyle::Children) || field.attrs.optional {
+        if matches!(field.attrs.style, KdlFieldStyle::Skip) {
+            let default_value = field.attrs.default_value.as_ref().unwrap();
+            field_tokens.append_all(quote!(#default_value));
+        } else if matches!(field.attrs.style, KdlFieldStyle::Children) || field.attrs.optional {
             field_tokens.append_all(quote! { #ident });
         } else if let Some(default_value) = &field.attrs.default_value {
             field_tokens.append_all(quote! {
