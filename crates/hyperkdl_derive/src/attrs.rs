@@ -39,12 +39,14 @@ pub(crate) struct PostprocessAttr {
 pub(crate) struct StructAttrs {
     pub node_name: Option<String>,
     pub field_default: Option<FieldDefaultAttr>,
+    pub infer_default: Option<Span>,
     pub postprocess: Option<PostprocessAttr>,
 }
 
 pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<StructAttrs> {
     let mut node_name = None;
     let mut field_default = None;
+    let mut infer_default = None;
     let mut postprocess = None;
     for SpannedKdlAttr { attr, span } in find_kdl_attrs(attrs)? {
         match attr {
@@ -66,6 +68,18 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
                 }
                 field_default = Some(FieldDefaultAttr { style, span });
             }
+            KdlAttr::Default(None) => {
+                if infer_default.is_some() {
+                    return Err(syn::Error::new(span, "duplicate #[kdl(default)] attribute"));
+                }
+                infer_default = Some(span);
+            }
+            KdlAttr::Default(Some(_)) => {
+                return Err(syn::Error::new(
+                    span,
+                    "#[kdl(default = ...)] is not allowed on structs; use #[kdl(default)]",
+                ));
+            }
             KdlAttr::Postprocess(expr) => {
                 if postprocess.is_some() {
                     return Err(syn::Error::new(
@@ -86,6 +100,7 @@ pub(crate) fn parse_kdl_struct_attrs(attrs: &[syn::Attribute]) -> syn::Result<St
     Ok(StructAttrs {
         node_name,
         field_default,
+        infer_default,
         postprocess,
     })
 }
@@ -109,6 +124,7 @@ pub(crate) fn parse_kdl_field_attrs(
     arg_index: &mut usize,
     field: &syn::Field,
     field_default: Option<FieldDefaultAttr>,
+    infer_default: Option<Span>,
 ) -> syn::Result<KdlFieldAttrs> {
     let mut style = None;
     let mut optional_span = None;
@@ -197,6 +213,11 @@ pub(crate) fn parse_kdl_field_attrs(
             optional_span,
             "#[kdl(optional)] and #[kdl(default)] are mutually exclusive",
         ));
+    }
+
+    if infer_default.is_some() && default_value.is_none() && optional_span.is_none() {
+        let ty = &field.ty;
+        default_value = Some(quote!(<#ty as ::std::default::Default>::default()));
     }
 
     let (style, inferred_from_field_default) = match style {

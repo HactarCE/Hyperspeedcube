@@ -14,6 +14,12 @@
 //!   Explicit field styles override the default. This attribute is only allowed
 //!   on structs, not enum variants, and `property` and `child` are not allowed
 //!   on tuple structs.
+//! - `#[kdl(default)]` infers `#[kdl(default)]` on every field of the struct,
+//!   except fields marked `#[kdl(optional)]`, which opt out. An explicit
+//!   field-level `#[kdl(default = ...)]` overrides the inferred default. This
+//!   attribute is only allowed on structs (including tuple and unit structs),
+//!   not on enums or enum variants. Only the bare form is accepted at struct
+//!   level. It is independent of `#[kdl(field_default = ...)]`.
 //! - `#[kdl(postprocess = ...)]` specifies an expression to call after
 //!   deserializing the struct or enum. See the Postprocessing section below.
 //!
@@ -66,8 +72,7 @@
 //!   should be skipped when serializing [`None`] and assumed to be [`None`] if
 //!   it is missing.
 //! - `#[kdl(default = ...)]` specifies the default value for the field that
-//!   should be assumed if it is missing (and the field will be skipped when
-//!   serializing if it has this value).
+//!   should be assumed if it is missing.
 //! - `#[kdl(default)]` is equivalent to `#[kdl(default =
 //!   ::std::default::Default::default())]`
 //! - `#[kdl(proxy = ...)]` specifies a proxy type, which can be used to
@@ -79,11 +84,12 @@
 //! on deserialization. If no `#[kdl(default = ...)]` attribute is provided,
 //! `#[kdl(default)]` is inferred.
 //!
-//! `#[kdl(optional)]` is incompatible with `#[kdl(default)]`, `#[kdl(default =
-//! ...)]`, and argument fields (whether declared with `#[kdl(argument)]` or
-//! inferred from `#[kdl(field_default = argument)]`). `#[kdl(skip)]` is
-//! incompatible with `#[kdl(optional)]`, `#[kdl(proxy = ...)]`, and
-//! `#[kdl(postprocess = ...)]`.
+//! `#[kdl(optional)]` is incompatible with explicit `#[kdl(default)]` and
+//! `#[kdl(default = ...)]`, and with argument fields (whether declared with
+//! `#[kdl(argument)]` or inferred from `#[kdl(field_default = argument)]`).
+//! Struct-level `#[kdl(default)]` does not apply to fields marked
+//! `#[kdl(optional)]`. `#[kdl(skip)]` is incompatible with `#[kdl(optional)]`,
+//! `#[kdl(proxy = ...)]`, and `#[kdl(postprocess = ...)]`.
 //!
 //! # Postprocessing
 //!
@@ -374,6 +380,45 @@
 //! assert!(warnings.is_empty());
 //! ```
 //!
+//! Struct-level `#[kdl(default)]` applies to all fields except `optional`
+//! fields, and explicit field defaults override it. Defaults only affect
+//! deserialization:
+//!
+//! ```
+//! use hyperkdl::NodeContentsSchema;
+//!
+//! #[derive(Debug, PartialEq, hyperkdl_derive::NodeContents)]
+//! #[kdl(field_default = property, default)]
+//! struct WithDefaults {
+//!     count: i64,
+//!     #[kdl(default = 7)]
+//!     retries: i64,
+//!     #[kdl(optional)]
+//!     note: Option<String>,
+//! }
+//!
+//! let mut warnings = vec![];
+//! let doc = hyperkdl::kdl::KdlDocument::parse("with-defaults").unwrap();
+//! let value = WithDefaults::from_kdl_node_contents(
+//!     &doc.nodes()[0],
+//!     hyperkdl::DeserCtx::new(&mut warnings),
+//! )
+//! .unwrap();
+//! assert_eq!(
+//!     value,
+//!     WithDefaults {
+//!         count: 0,
+//!         retries: 7,
+//!         note: None,
+//!     },
+//! );
+//! assert!(warnings.is_empty());
+//! assert_eq!(
+//!     value.to_kdl_node_with_name("with-defaults").to_string().trim(),
+//!     "with-defaults count=0 retries=7",
+//! );
+//! ```
+//!
 //! # Possible future features
 //!
 //! - Tuples of values with `#[kdl(child("..."))]`
@@ -432,8 +477,11 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
                     "only #[kdl(field_default = child)] and #[kdl(field_default = skip)] are allowed with #[derive(Doc)]",
                 ));
             }
-            let kdl_fields: Vec<KdlField<'_>> =
-                crate::fields::parse_fields(&data_struct.fields, struct_attrs.field_default)?;
+            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(
+                &data_struct.fields,
+                struct_attrs.field_default,
+                struct_attrs.infer_default,
+            )?;
 
             // Ignore node name
 
@@ -505,8 +553,11 @@ fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
             // Parse struct and field attributes
             let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
             validate_field_default(struct_attrs.field_default, &data_struct.fields)?;
-            let kdl_fields: Vec<KdlField<'_>> =
-                crate::fields::parse_fields(&data_struct.fields, struct_attrs.field_default)?;
+            let kdl_fields: Vec<KdlField<'_>> = crate::fields::parse_fields(
+                &data_struct.fields,
+                struct_attrs.field_default,
+                struct_attrs.infer_default,
+            )?;
 
             // Ignore node name
 
@@ -579,8 +630,11 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
             // Parse struct and field attributes
             let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
             validate_field_default(struct_attrs.field_default, &data_struct.fields)?;
-            let kdl_fields =
-                crate::fields::parse_fields(&data_struct.fields, struct_attrs.field_default)?;
+            let kdl_fields = crate::fields::parse_fields(
+                &data_struct.fields,
+                struct_attrs.field_default,
+                struct_attrs.infer_default,
+            )?;
 
             let expected_node_name = struct_attrs.node_name.ok_or_else(|| {
                 syn::Error::new_spanned(
@@ -634,6 +688,12 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
         syn::Data::Enum(data_enum) => {
             let type_name = &input.ident;
             let enum_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
+            if let Some(default_span) = enum_attrs.infer_default {
+                return Err(syn::Error::new(
+                    default_span,
+                    "#[kdl(default)] is only allowed on structs",
+                ));
+            }
             if let Some(field_default) = enum_attrs.field_default {
                 return Err(syn::Error::new(
                     field_default.span,
@@ -645,6 +705,12 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
             for variant in &data_enum.variants {
                 // Parse variant and field attributes
                 let variant_attrs = crate::attrs::parse_kdl_struct_attrs(&variant.attrs)?;
+                if let Some(default_span) = variant_attrs.infer_default {
+                    return Err(syn::Error::new(
+                        default_span,
+                        "#[kdl(default)] is only allowed on structs",
+                    ));
+                }
                 if let Some(field_default) = variant_attrs.field_default {
                     return Err(syn::Error::new(
                         field_default.span,
@@ -657,7 +723,7 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                         "#[kdl(postprocess = ...)] is not allowed on enum variants",
                     ));
                 }
-                let kdl_fields = crate::fields::parse_fields(&variant.fields, None)?;
+                let kdl_fields = crate::fields::parse_fields(&variant.fields, None, None)?;
 
                 let node_name = variant_attrs.node_name.ok_or_else(|| {
                     syn::Error::new_spanned(
@@ -879,6 +945,82 @@ mod tests {
             err.to_string(),
             "#[kdl(field_default = ...)] is only allowed on structs",
         );
+    }
+
+    #[test]
+    fn default_is_struct_only() {
+        let err = gen_kdl_node(parse_input(
+            "#[kdl(default)]
+            enum E {
+                #[kdl(name = \"a\")]
+                A { #[kdl(argument)] x: i64 },
+            }",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(default)] is only allowed on structs",
+        );
+
+        let err = gen_kdl_node(parse_input(
+            "enum E {
+                #[kdl(name = \"a\", default)]
+                A { #[kdl(argument)] x: i64 },
+            }",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(default)] is only allowed on structs",
+        );
+    }
+
+    #[test]
+    fn default_value_form_and_duplicate_are_rejected_on_structs() {
+        let err = gen_kdl_node_contents(parse_input(
+            "#[kdl(default = 1)]
+            struct S { #[kdl(argument)] x: i64 }",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(default = ...)] is not allowed on structs; use #[kdl(default)]",
+        );
+
+        let err = gen_kdl_node_contents(parse_input(
+            "#[kdl(default)]
+            #[kdl(default)]
+            struct S { #[kdl(argument)] x: i64 }",
+        ))
+        .unwrap_err();
+        assert_eq!(err.to_string(), "duplicate #[kdl(default)] attribute",);
+    }
+
+    #[test]
+    fn struct_default_works_on_tuple_and_doc_structs() {
+        gen_kdl_node_contents(parse_input(
+            "#[kdl(default)]
+            struct S;",
+        ))
+        .unwrap();
+
+        gen_kdl_node_contents(parse_input(
+            "#[kdl(field_default = argument, default)]
+            struct S(i64);",
+        ))
+        .unwrap();
+
+        gen_kdl_node(parse_input(
+            "#[kdl(name = \"s\", field_default = argument, default)]
+            struct S(i64);",
+        ))
+        .unwrap();
+
+        gen_kdl_doc(parse_input(
+            "#[kdl(field_default = child, default)]
+            struct S { a: i64 }",
+        ))
+        .unwrap();
     }
 
     #[test]

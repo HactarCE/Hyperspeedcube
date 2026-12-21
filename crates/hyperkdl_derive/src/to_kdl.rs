@@ -53,7 +53,7 @@ pub(crate) fn gen_construct_node(
             }
             KdlFieldStyle::Property(name) => {
                 let func = field.proxy_fn("ValueSchema", "to_kdl_value");
-                ret.append_all(exec_if_non_default(
+                ret.append_all(serialize_if_present(
                     field,
                     quote! { node.push((#name, #func(#ident))); },
                 ));
@@ -82,14 +82,14 @@ pub(crate) fn gen_pack_node_children(kdl_fields: &[KdlField<'_>]) -> TokenStream
             KdlFieldStyle::Argument(_) | KdlFieldStyle::Property(_) | KdlFieldStyle::Skip => (),
             KdlFieldStyle::ChildNode(name) => {
                 let func = field.proxy_fn("NodeContentsSchema", "to_kdl_node_with_name");
-                ret.append_all(exec_if_non_default(
+                ret.append_all(serialize_if_present(
                     field,
                     quote! { children.nodes_mut().push(#func(#ident, #name)); },
                 ));
             }
             KdlFieldStyle::Children => {
                 let func = field.proxy_fn("NodeSchema", "to_kdl_node");
-                ret.append_all(exec_if_non_default(
+                ret.append_all(serialize_if_present(
                     field,
                     quote! { children.nodes_mut().extend(#ident.iter().map(#func)); },
                 ));
@@ -99,9 +99,9 @@ pub(crate) fn gen_pack_node_children(kdl_fields: &[KdlField<'_>]) -> TokenStream
     ret
 }
 
-/// Handles the `optional` and `default` attribute when packing a field
+/// Handles the `optional` attribute when packing a field
 #[must_use]
-fn exec_if_non_default(
+fn serialize_if_present(
     field: &KdlField<'_>,
     serialize_field_statements: TokenStream,
 ) -> TokenStream {

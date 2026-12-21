@@ -91,6 +91,7 @@ pub(crate) enum KdlFieldStyle {
 pub(crate) fn parse_fields(
     fields: &syn::Fields,
     field_default: Option<crate::attrs::FieldDefaultAttr>,
+    infer_default: Option<Span>,
 ) -> syn::Result<Vec<KdlField<'_>>> {
     let mut arg_index = 0;
     let ret = fields
@@ -98,7 +99,12 @@ pub(crate) fn parse_fields(
         .enumerate()
         .map(|(i, field)| {
             let ident = syn::Ident::new(&format!("prop_{i}"), Span::call_site());
-            let attrs = crate::attrs::parse_kdl_field_attrs(&mut arg_index, field, field_default)?;
+            let attrs = crate::attrs::parse_kdl_field_attrs(
+                &mut arg_index,
+                field,
+                field_default,
+                infer_default,
+            )?;
             Ok(KdlField {
                 ident,
                 field,
@@ -177,7 +183,11 @@ mod tests {
             panic!("expected struct");
         };
         let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs)?;
-        let fields = parse_fields(&data.fields, struct_attrs.field_default)?;
+        let fields = parse_fields(
+            &data.fields,
+            struct_attrs.field_default,
+            struct_attrs.infer_default,
+        )?;
         Ok(fields.iter().map(KdlField::human_string).collect())
     }
 
@@ -374,6 +384,57 @@ mod tests {
     }
 
     #[test]
+    fn struct_default_applies_except_to_optional_fields() {
+        let input: syn::DeriveInput = syn::parse_str(
+            "#[kdl(field_default = property, default)]
+            struct S {
+                a: i64,
+                #[kdl(optional)]
+                b: Option<i64>,
+                #[kdl(default = 7)]
+                c: i64,
+                #[kdl(skip)]
+                d: String,
+            }",
+        )
+        .unwrap();
+        let syn::Data::Struct(data) = input.data else {
+            panic!("expected struct");
+        };
+        let struct_attrs = crate::attrs::parse_kdl_struct_attrs(&input.attrs).unwrap();
+        let fields = parse_fields(
+            &data.fields,
+            struct_attrs.field_default,
+            struct_attrs.infer_default,
+        )
+        .unwrap();
+        let a_default = fields[0].attrs.default_value.as_ref().unwrap().to_string();
+        assert!(a_default.contains("Default"), "{a_default}");
+        assert!(fields[1].attrs.optional);
+        assert!(fields[1].attrs.default_value.is_none());
+        let c_default = fields[2].attrs.default_value.as_ref().unwrap().to_string();
+        assert_eq!(c_default, "7");
+        let d_default = fields[3].attrs.default_value.as_ref().unwrap().to_string();
+        assert!(d_default.contains("Default"), "{d_default}");
+    }
+
+    #[test]
+    fn struct_default_does_not_allow_explicit_optional_default() {
+        let err = parse_struct_fields(
+            "#[kdl(field_default = property, default)]
+            struct S {
+                #[kdl(optional, default = None)]
+                a: Option<i64>,
+            }",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "#[kdl(optional)] and #[kdl(default)] are mutually exclusive",
+        );
+    }
+
+    #[test]
     fn skip_is_parsed_and_infers_default() {
         let input: syn::DeriveInput = syn::parse_str(
             "struct S {
@@ -387,7 +448,7 @@ mod tests {
         let syn::Data::Struct(data) = input.data else {
             panic!("expected struct");
         };
-        let fields = parse_fields(&data.fields, None).unwrap();
+        let fields = parse_fields(&data.fields, None, None).unwrap();
         assert_eq!(
             fields
                 .iter()
@@ -514,7 +575,7 @@ mod tests {
         let syn::Data::Struct(data) = input.data else {
             panic!("expected struct");
         };
-        let fields = parse_fields(&data.fields, None).unwrap();
+        let fields = parse_fields(&data.fields, None, None).unwrap();
         let a = fields[0].attrs.postprocess.as_ref().unwrap();
         assert_eq!(a.expr.to_token_stream().to_string(), "fix_up");
         let b = fields[1].attrs.postprocess.as_ref().unwrap();
