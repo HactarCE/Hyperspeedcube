@@ -127,7 +127,7 @@ impl_preset_data_with_empty_tombstone!(super::ColorScheme);
 impl_preset_data_with_empty_tombstone!(super::FilterPreset);
 impl_preset_data_with_empty_tombstone!(super::FilterSeqPreset);
 impl_preset_data_with_empty_tombstone!(super::InteractionPreferences);
-impl_preset_data_with_empty_tombstone!(super::Layout);
+impl_preset_data_with_empty_tombstone!(super::UiLayout);
 impl_preset_data_with_empty_tombstone!(super::PieceStyle);
 impl_preset_data_with_empty_tombstone!(super::ViewPreferences);
 impl<T: PresetData> PresetData for Preset<T> {

@@ -15,6 +15,16 @@ impl DocSchema for () {
     }
 }
 
+impl ValueSchema for kdl::KdlValue {
+    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+        Some(value.clone())
+    }
+
+    fn to_kdl_value(&self) -> KdlValue {
+        self.clone()
+    }
+}
+
 impl<T: ValueSchema> ValueSchema for Option<T> {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {
         if value.is_null() {
@@ -97,6 +107,25 @@ macro_rules! impl_int_value_schema {
 
 impl_int_value_schema!(i8, i16, i32, i64, i128);
 impl_int_value_schema!(u8, u16, u32, u64);
+
+impl ValueSchema for isize {
+    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+        value.as_integer()?.try_into().ok()
+    }
+
+    fn to_kdl_value(&self) -> KdlValue {
+        KdlValue::Integer(*self as i128) // r.i.p. 256-bit pointer targets
+    }
+}
+impl ValueSchema for usize {
+    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+        value.as_integer()?.try_into().ok()
+    }
+
+    fn to_kdl_value(&self) -> KdlValue {
+        KdlValue::Integer(*self as i128) // r.i.p. 128-bit pointer targets
+    }
+}
 
 impl ValueSchema for f64 {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {

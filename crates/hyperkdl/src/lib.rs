@@ -15,6 +15,23 @@ pub use ctx::*;
 pub use proxy_impl::*;
 pub use schema::*;
 
+/// Generates an implementation of [`ValueSchema`] for a target type `T` via a
+/// proxy type that implements [`ValueSchemaProxy<T>`].
+#[macro_export]
+macro_rules! impl_value_schema_via_proxy {
+    ($target:ty, $proxy:ty $(,)?) => {
+        impl $crate::ValueSchema for $target {
+            fn from_kdl_value(node: &$crate::kdl::KdlValue) -> Option<Self> {
+                <$proxy as $crate::ValueSchemaProxy<$target>>::proxy_from_kdl_value(node)
+            }
+
+            fn to_kdl_value(&self) -> $crate::kdl::KdlValue {
+                <$proxy as $crate::ValueSchemaProxy<$target>>::proxy_to_kdl_value(self)
+            }
+        }
+    };
+}
+
 /// Generates an implementation of [`NodeContentsSchema`] for a target type `T`
 /// via a proxy type that implements [`NodeContentsSchemaProxy<T>`].
 #[macro_export]

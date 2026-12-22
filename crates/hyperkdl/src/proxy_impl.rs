@@ -72,7 +72,7 @@ where
 
 /// Wrapper that converts a [`ValueSchemaProxy`] to a
 /// [`NodeContentsSchemaProxy`].
-pub struct SingleArgument<P>(PhantomData<P>);
+pub struct SingleArgument<P = TrivialProxy>(PhantomData<P>);
 impl<T, P: ValueSchemaProxy<T>> NodeContentsSchemaProxy<T> for SingleArgument<P> {
     fn proxy_from_kdl_node_contents(node: &KdlNode, mut ctx: DeserCtx<'_>) -> Option<T> {
         P::proxy_from_kdl_entry(

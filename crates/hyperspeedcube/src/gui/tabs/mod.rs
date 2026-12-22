@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use super::App;
 use crate::L;
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(strum::EnumString, strum::Display, Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum UtilityTab {
     Catalog,
     PuzzleInfo,
@@ -66,6 +66,7 @@ pub enum UtilityTab {
     #[allow(unused)] // only accessible with debug assertions enabled
     Debug,
 }
+hyperkdl::impl_value_schema_via_proxy!(UtilityTab, hyperkdl::StringProxy);
 impl UtilityTab {
     /// Returns the icon.
     pub fn icon(self, tint: impl hcegui::mdi::IconTint, size: f32) -> egui::Image<'static> {
@@ -175,11 +176,9 @@ impl UtilityTab {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Debug, Clone)]
 pub enum Tab {
-    Puzzle(
-        #[serde(skip_serializing, skip_deserializing, default)] Option<Arc<Mutex<PuzzleWidget>>>,
-    ),
+    Puzzle(Option<Arc<Mutex<PuzzleWidget>>>),
     Utility(UtilityTab),
 }
 impl Default for Tab {

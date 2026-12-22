@@ -3001,6 +3001,7 @@ dependencies = [
  "hsc_strings",
  "hsc_view",
  "hyperkdl",
+ "hyperkdl_derive",
  "hypermath",
  "hyperpuzzle",
  "hyperpuzzlescript",

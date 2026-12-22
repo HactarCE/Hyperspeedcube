@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::sync::Arc;
 
 use egui::NumExt;
@@ -109,29 +110,24 @@ impl AppUi {
             .filter_map(|(_, tab)| tab.puzzle_widget())
     }
 
-    pub fn load_layout(&mut self, layout: &hsc_prefs::Layout, keep_extra_puzzle_views: bool) {
+    pub fn load_layout(&mut self, layout: &hsc_prefs::UiLayout, keep_extra_puzzle_views: bool) {
         let puzzle_views = self.puzzle_widgets().cloned().collect();
 
         // Restore dock state.
-        if let Some(new_serialized_dock_state) = &layout.dock_state
-            && let Ok(new_dock_state) = layout::deserialize_dock_state(
-                new_serialized_dock_state,
-                puzzle_views,
-                keep_extra_puzzle_views,
-            )
-        {
-            self.dock_state = new_dock_state;
-        }
+        let new_dock_state =
+            layout::restore_dock_state(&layout.dock_state, puzzle_views, keep_extra_puzzle_views);
+        self.dock_state = new_dock_state;
 
         // Restore sidebar style.
         self.sidebar_style = layout.sidebar_style;
 
         // Restore sidebar utility.
-        if let Some(new_serialized_sidebar_utility) = &layout.sidebar_utility
-            && let Ok(new_sidebar_utility) = serde_json::from_str(new_serialized_sidebar_utility)
-        {
-            self.sidebar_utility = new_sidebar_utility;
-        }
+        self.sidebar_utility = layout
+            .sidebar_utility
+            .as_deref()
+            .unwrap_or_default()
+            .parse()
+            .ok();
     }
 
     pub fn build(&mut self, ui: &mut egui::Ui) {

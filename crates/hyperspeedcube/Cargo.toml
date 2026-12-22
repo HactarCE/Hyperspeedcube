@@ -23,6 +23,7 @@ hsc_paths.workspace = true
 hsc_prefs.workspace = true
 hsc_stats.workspace = true
 hsc_view.workspace = true
+hyperkdl_derive.workspace = true
 hyperkdl.workspace = true
 hypermath.workspace = true
 hyperpuzzle = { workspace = true, features = ["oklab"] }

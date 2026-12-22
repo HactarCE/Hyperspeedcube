@@ -1,5 +1,4 @@
 use eyre::eyre;
-use serde::Serialize;
 
 const PREFS_KEY: &str = "hyperspeedcube_preferences";
 

@@ -79,7 +79,7 @@ pub struct Preferences {
     pub show_experimental_puzzles: bool,
 
     #[kdl(postprocess = add_builtin_presets("layout"))]
-    pub layout: PresetsList<Layout>,
+    pub layout: PresetsList<UiLayout>,
 
     #[kdl(default = default_prefs("info"))]
     pub info: InfoPreferences,

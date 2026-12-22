@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use hsc_prefs::{ModifiedPreset, SidebarStyle};
+use hyperkdl::ValueSchema;
 use itertools::Itertools;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ use crate::gui::{AppUi, PuzzleWidget, Tab};
 
 const ROOT_NODE: egui_dock::NodeIndex = egui_dock::NodeIndex::root();
 
+const PUZZLE_VIEW_TAB_NAME: &str = "PuzzleView";
+
 pub fn build_layout_presets_ui(ui: &mut egui::Ui, app_ui: &mut AppUi) {
     let mut is_ui_layout_window_visible = app_ui.is_ui_layout_window_visible;
     egui::Window::new(L.presets.ui_layout.saved_presets)
@@ -21,21 +24,10 @@ pub fn build_layout_presets_ui(ui: &mut egui::Ui, app_ui: &mut AppUi) {
         .title_bar(false)
         .resizable(false)
         .show(ui, |ui| {
-            let serialized_dock_state =
-                match super::layout::serialize_dock_state(ui, &app_ui.dock_state) {
-                    Ok(serialized) => serialized,
-                    Err(e) => {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            format!("error serializing dock state: {e}"),
-                        );
-                        return;
-                    }
-                };
-            let current_layout = hsc_prefs::Layout {
-                dock_state: Some(serialized_dock_state),
+            let current_layout = hsc_prefs::UiLayout {
                 sidebar_style: app_ui.sidebar_style,
-                sidebar_utility: serde_json::to_string(&app_ui.sidebar_utility).ok(),
+                sidebar_utility: app_ui.sidebar_utility.map(|tab| tab.to_string()),
+                dock_state: dock_state_from_egui(ui, &app_ui.dock_state),
             };
             let mut current = ModifiedPreset {
                 base: app_ui
@@ -93,207 +85,168 @@ pub fn build_layout_presets_ui(ui: &mut egui::Ui, app_ui: &mut AppUi) {
     app_ui.is_ui_layout_window_visible = is_ui_layout_window_visible;
 }
 
-pub fn serialize_dock_state(
-    ctx: &egui::Context,
-    dock_state: &egui_dock::DockState<Tab>,
-) -> serde_json::Result<String> {
-    serde_json::to_string(&UiLayout::from_egui(ctx, dock_state))
-}
-
-pub fn deserialize_dock_state(
-    s: &str,
+pub(super) fn restore_dock_state(
+    serialized: &hsc_prefs::DockState,
     puzzle_views: Vec<Arc<Mutex<PuzzleWidget>>>,
     keep_extra_puzzle_views: bool,
-) -> serde_json::Result<egui_dock::DockState<Tab>> {
-    Ok(serde_json::from_str::<UiLayout>(s)?.restore(puzzle_views, keep_extra_puzzle_views))
-}
+) -> egui_dock::DockState<Tab> {
+    let mut puzzle_views = puzzle_views.into_iter();
 
-#[derive(Serialize, Deserialize, Debug, Default)]
-#[serde(default)]
-struct UiLayout {
-    main_surface: UiLayoutNode,
-    windows: Vec<UiLayoutWindow>,
-}
-impl UiLayout {
-    fn restore(
-        &self,
-        puzzle_views: Vec<Arc<Mutex<PuzzleWidget>>>,
-        keep_extra_puzzle_views: bool,
-    ) -> egui_dock::DockState<Tab> {
-        let mut puzzle_views = puzzle_views.into_iter();
+    // Restore main surface
+    let mut dock_state = egui_dock::DockState::new(vec![]);
+    let tree = dock_state.main_surface_mut();
+    restore_ui_layout_node(&serialized.main_surface, tree, ROOT_NODE, &mut puzzle_views);
 
-        // Restore main surface
-        let mut dock_state = egui_dock::DockState::new(vec![]);
-        let tree = dock_state.main_surface_mut();
-        self.main_surface
-            .restore(tree, ROOT_NODE, &mut puzzle_views);
-
-        // Restore each window
-        for window in &self.windows {
-            window.restore(&mut dock_state, &mut puzzle_views);
-        }
-
-        // Add unused puzzle views
-        if keep_extra_puzzle_views {
-            let remaining_tabs = puzzle_views
-                .filter(|puzzle_view| puzzle_view.lock().view().is_some())
-                .map(|puzzle_view| Tab::Puzzle(Some(puzzle_view)))
-                .collect_vec();
-            if !remaining_tabs.is_empty() {
-                dock_state.add_window(remaining_tabs);
-            }
-        }
-
-        dock_state
+    // Restore each window
+    for window in &serialized.windows {
+        restore_floating_window(window, &mut dock_state, &mut puzzle_views);
     }
 
-    fn from_egui(ctx: &egui::Context, dock_state: &egui_dock::DockState<Tab>) -> Self {
-        Self {
-            main_surface: UiLayoutNode::from_egui(dock_state.main_surface(), ROOT_NODE),
-            windows: dock_state
-                .iter_surfaces()
-                .enumerate()
-                .filter_map(|(i, surface)| match surface {
-                    egui_dock::Surface::Window(tree, _window_state) => {
-                        let surf_index = egui_dock::SurfaceIndex(i);
-                        let id = egui::Id::unique(format!("window {surf_index:?}")); // must match egui_dock internals
-                        let area_state = egui::AreaState::load(ctx, id);
-                        Some(UiLayoutWindow {
-                            pos: area_state.map(|s| s.left_top_pos().into()),
-                            size: area_state.and_then(|s| s.size).map(|vec2| vec2.into()),
-                            contents: UiLayoutNode::from_egui(tree, ROOT_NODE),
-                        })
-                    }
-                    _ => None,
+    // Add unused puzzle views
+    if keep_extra_puzzle_views {
+        let remaining_tabs = puzzle_views
+            .filter(|puzzle_view| puzzle_view.lock().view().is_some())
+            .map(|puzzle_view| Tab::Puzzle(Some(puzzle_view)))
+            .collect_vec();
+        if !remaining_tabs.is_empty() {
+            dock_state.add_window(remaining_tabs);
+        }
+    }
+
+    dock_state
+}
+
+fn dock_state_from_egui(
+    ctx: &egui::Context,
+    dock_state: &egui_dock::DockState<Tab>,
+) -> hsc_prefs::DockState {
+    hsc_prefs::DockState {
+        main_surface: ui_layout_node_from_egui(dock_state.main_surface(), ROOT_NODE),
+        windows: dock_state
+            .iter_surfaces()
+            .enumerate()
+            .filter_map(|(i, surface)| match surface {
+                egui_dock::Surface::Window(tree, _window_state) => {
+                    let surf_index = egui_dock::SurfaceIndex(i);
+                    let id = egui::Id::unique(format!("window {surf_index:?}")); // must match egui_dock internals
+                    let area_state = egui::AreaState::load(ctx, id);
+                    Some(hsc_prefs::FloatingWindow {
+                        x: area_state.map(|s| s.left_top_pos().x),
+                        y: area_state.map(|s| s.left_top_pos().y),
+                        w: area_state.and_then(|s| Some(s.size?.x)),
+                        h: area_state.and_then(|s| Some(s.size?.y)),
+                        contents: ui_layout_node_from_egui(tree, ROOT_NODE),
+                    })
+                }
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+fn restore_floating_window(
+    serialized: &hsc_prefs::FloatingWindow,
+    dock_state: &mut egui_dock::DockState<Tab>,
+    puzzle_views: &mut impl Iterator<Item = Arc<Mutex<PuzzleWidget>>>,
+) {
+    let surface_index = dock_state.add_window(vec![]);
+    let tree = &mut dock_state[surface_index];
+    restore_ui_layout_node(&serialized.contents, tree, ROOT_NODE, puzzle_views);
+    let window_state = dock_state
+        .get_window_state_mut(surface_index)
+        .expect("expected window");
+    if let (Some(x), Some(y)) = (serialized.x, serialized.y) {
+        window_state.set_position(egui::pos2(x, y));
+    }
+    if let (Some(w), Some(h)) = (serialized.w, serialized.h) {
+        window_state.set_size(egui::vec2(w, h));
+    }
+}
+
+fn restore_ui_layout_node(
+    serialized: &hsc_prefs::UiLayoutNode,
+    tree: &mut egui_dock::Tree<Tab>,
+    node_index: egui_dock::NodeIndex,
+    puzzle_views: &mut impl Iterator<Item = Arc<Mutex<PuzzleWidget>>>,
+) {
+    match serialized {
+        hsc_prefs::UiLayoutNode::Empty => {
+            tree[node_index] = egui_dock::Node::Empty;
+        }
+        hsc_prefs::UiLayoutNode::Leaf { active_tab, tabs } => {
+            tree[node_index] = egui_dock::Node::leaf_with(if tabs.is_empty() {
+                vec![Tab::default()]
+            } else {
+                tabs.iter()
+                    .map(|tab| {
+                        if tab == PUZZLE_VIEW_TAB_NAME {
+                            Tab::Puzzle(puzzle_views.next())
+                        } else {
+                            match tab.parse() {
+                                Ok(u) => Tab::Utility(u),
+                                Err(_) => Tab::Puzzle(None),
+                            }
+                        }
+                    })
+                    .collect()
+            });
+            if *active_tab < tabs.len() {
+                let _ = tree.set_active_tab(node_index, *active_tab);
+            }
+        }
+        hsc_prefs::UiLayoutNode::SplitV {
+            fraction,
+            top,
+            bottom,
+        } => {
+            tree.split_below(node_index, *fraction, vec![Tab::default()]);
+            restore_ui_layout_node(top, tree, node_index.left(), puzzle_views);
+            restore_ui_layout_node(bottom, tree, node_index.right(), puzzle_views);
+        }
+        hsc_prefs::UiLayoutNode::SplitH {
+            fraction,
+            left,
+            right,
+        } => {
+            tree.split_right(node_index, *fraction, vec![Tab::default()]);
+            restore_ui_layout_node(left, tree, node_index.left(), puzzle_views);
+            restore_ui_layout_node(right, tree, node_index.right(), puzzle_views);
+        }
+    }
+}
+
+fn ui_layout_node_from_egui(
+    tree: &egui_dock::Tree<Tab>,
+    subtree_root: egui_dock::NodeIndex,
+) -> hsc_prefs::UiLayoutNode {
+    let node = if tree.is_empty() {
+        &egui_dock::Node::Empty
+    } else {
+        &tree[subtree_root]
+    };
+    match node {
+        egui_dock::Node::Empty => hsc_prefs::UiLayoutNode::Empty,
+        egui_dock::Node::Leaf(leaf_node) => hsc_prefs::UiLayoutNode::Leaf {
+            active_tab: leaf_node.active.0,
+            tabs: leaf_node
+                .tabs
+                .iter()
+                .map(|tab| match tab {
+                    Tab::Puzzle(_) => PUZZLE_VIEW_TAB_NAME.to_owned(),
+                    Tab::Utility(utility_tab) => utility_tab.to_string(),
                 })
                 .collect(),
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-struct UiLayoutWindow {
-    pos: Option<[f32; 2]>,
-    size: Option<[f32; 2]>,
-    contents: UiLayoutNode,
-}
-impl UiLayoutWindow {
-    fn restore(
-        &self,
-        dock_state: &mut egui_dock::DockState<Tab>,
-        puzzle_views: &mut impl Iterator<Item = Arc<Mutex<PuzzleWidget>>>,
-    ) {
-        let surface_index = dock_state.add_window(vec![]);
-        let tree = &mut dock_state[surface_index];
-        self.contents.restore(tree, ROOT_NODE, puzzle_views);
-        let window_state = dock_state
-            .get_window_state_mut(surface_index)
-            .expect("expected window");
-        if let Some(pos) = self.pos {
-            window_state.set_position(pos.into());
-        }
-        if let Some(size) = self.size {
-            window_state.set_size(size.into());
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Debug, Default)]
-enum UiLayoutNode {
-    #[default]
-    Empty,
-    Leaf {
-        tabs: Vec<UiLayoutTab>,
-        active_tab: usize,
-    },
-    SplitV {
-        fraction: f32,
-        top: Box<UiLayoutNode>,
-        bottom: Box<UiLayoutNode>,
-    },
-    SplitH {
-        fraction: f32,
-        left: Box<UiLayoutNode>,
-        right: Box<UiLayoutNode>,
-    },
-}
-impl UiLayoutNode {
-    fn restore(
-        &self,
-        tree: &mut egui_dock::Tree<Tab>,
-        node_index: egui_dock::NodeIndex,
-        puzzle_views: &mut impl Iterator<Item = Arc<Mutex<PuzzleWidget>>>,
-    ) {
-        match self {
-            Self::Empty => {
-                tree[node_index] = egui_dock::Node::Empty;
-            }
-            Self::Leaf { tabs, active_tab } => {
-                tree[node_index] = egui_dock::Node::leaf_with(if tabs.is_empty() {
-                    vec![Tab::default()]
-                } else {
-                    tabs.iter()
-                        .map(|tab| match tab {
-                            UiLayoutTab::Puzzle => Tab::Puzzle(puzzle_views.next()),
-                            UiLayoutTab::Utility(utility_tab) => Tab::Utility(*utility_tab),
-                        })
-                        .collect()
-                });
-                if *active_tab < tabs.len() {
-                    let _ = tree.set_active_tab(node_index, *active_tab);
-                }
-            }
-            Self::SplitV {
-                fraction,
-                top,
-                bottom,
-            } => {
-                tree.split_below(node_index, *fraction, vec![Tab::default()]);
-                top.restore(tree, node_index.left(), puzzle_views);
-                bottom.restore(tree, node_index.right(), puzzle_views);
-            }
-            Self::SplitH {
-                fraction,
-                left,
-                right,
-            } => {
-                tree.split_right(node_index, *fraction, vec![Tab::default()]);
-                left.restore(tree, node_index.left(), puzzle_views);
-                right.restore(tree, node_index.right(), puzzle_views);
-            }
-        }
-    }
-
-    fn from_egui(tree: &egui_dock::Tree<Tab>, subtree_root: egui_dock::NodeIndex) -> Self {
-        let node = if tree.is_empty() {
-            &egui_dock::Node::Empty
-        } else {
-            &tree[subtree_root]
-        };
-        match node {
-            egui_dock::Node::Empty => Self::Empty,
-            egui_dock::Node::Leaf(leaf_node) => Self::Leaf {
-                tabs: leaf_node
-                    .tabs
-                    .iter()
-                    .map(|tab| match tab {
-                        Tab::Puzzle(_) => UiLayoutTab::Puzzle,
-                        Tab::Utility(utility_tab) => UiLayoutTab::Utility(*utility_tab),
-                    })
-                    .collect(),
-                active_tab: leaf_node.active.0,
-            },
-            egui_dock::Node::Vertical(split_node) => Self::SplitV {
-                fraction: split_node.fraction,
-                top: Box::new(Self::from_egui(tree, subtree_root.left())),
-                bottom: Box::new(Self::from_egui(tree, subtree_root.right())),
-            },
-            egui_dock::Node::Horizontal(split_node) => Self::SplitH {
-                fraction: split_node.fraction,
-                left: Box::new(Self::from_egui(tree, subtree_root.left())),
-                right: Box::new(Self::from_egui(tree, subtree_root.right())),
-            },
-        }
+        },
+        egui_dock::Node::Vertical(split_node) => hsc_prefs::UiLayoutNode::SplitV {
+            fraction: split_node.fraction,
+            top: Box::new(ui_layout_node_from_egui(tree, subtree_root.left())),
+            bottom: Box::new(ui_layout_node_from_egui(tree, subtree_root.right())),
+        },
+        egui_dock::Node::Horizontal(split_node) => hsc_prefs::UiLayoutNode::SplitH {
+            fraction: split_node.fraction,
+            left: Box::new(ui_layout_node_from_egui(tree, subtree_root.left())),
+            right: Box::new(ui_layout_node_from_egui(tree, subtree_root.right())),
+        },
     }
 }
 
@@ -368,11 +321,4 @@ fn write_md_bullet(ret: &mut String, indent: usize, contents: &str) {
     *ret += "* ";
     *ret += contents;
     *ret += "\n";
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-#[serde(untagged)]
-enum UiLayoutTab {
-    Puzzle,
-    Utility(UtilityTab),
 }

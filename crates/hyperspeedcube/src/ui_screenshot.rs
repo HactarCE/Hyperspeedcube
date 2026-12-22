@@ -17,6 +17,8 @@
 //!   (default: none)
 //! - `HSC_SCREENSHOT_THEME`: `dark` or `light` (default `dark`)
 
+use std::str::FromStr;
+
 use egui_kittest::Harness;
 
 use crate::gui::{AppUi, UtilityTab};
@@ -97,6 +99,6 @@ fn parse_size(s: &str) -> (u32, u32) {
 }
 
 fn parse_tab(name: &str) -> UtilityTab {
-    serde_json::from_value(serde_json::Value::String(name.to_string()))
+    name.parse()
         .unwrap_or_else(|e| panic!("invalid HSC_SCREENSHOT_TAB {name:?}: {e}"))
 }
