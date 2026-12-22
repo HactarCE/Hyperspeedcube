@@ -85,23 +85,27 @@ macro_rules! impl_int_value_schema {
 impl_int_value_schema!(i8, i16, i32, i64, i128);
 impl_int_value_schema!(u8, u16, u32, u64);
 
-macro_rules! impl_float_value_schema {
-    ($($float_type:ty),* $(,)?) => {
-        $(
-            impl ValueSchema for $float_type {
-                fn from_kdl_value(value: &KdlValue) -> Option<Self> {
-                    value.as_float().map(|f| f as $float_type)
-                }
+impl ValueSchema for f64 {
+    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+        value.as_float().map(|f| f)
+    }
 
-                fn to_kdl_value(&self) -> KdlValue {
-                    KdlValue::Float(f64::from(*self))
-                }
-            }
-        )*
-    };
+    fn to_kdl_value(&self) -> KdlValue {
+        KdlValue::Float(*self)
+    }
 }
+impl ValueSchema for f32 {
+    fn from_kdl_value(value: &KdlValue) -> Option<Self> {
+        value.as_float().map(|f| f as f32)
+    }
 
-impl_float_value_schema!(f32, f64);
+    fn to_kdl_value(&self) -> KdlValue {
+        // Casting to f64 with `as` would serialize with unnecessary precision.
+        // (e.g., 0.1 becomes 0.10000000149011612). Instead, convert to string
+        // and back if possible.
+        KdlValue::Float(self.to_string().parse().unwrap_or_else(|_| *self as f64))
+    }
+}
 
 impl ValueSchema for std::path::PathBuf {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {
