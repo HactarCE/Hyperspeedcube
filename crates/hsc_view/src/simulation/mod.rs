@@ -269,9 +269,9 @@ impl PuzzleSimulation {
     /// Returns whether the puzzle has been fully scrambled.
     pub fn has_been_fully_scrambled(&self) -> bool {
         // TODO: only if "scramble" actually appears in the log file
-        self.scramble
-            .as_ref()
-            .is_some_and(|scramble| scramble.ty == ScrambleType::Full)
+        self.scramble.as_ref().is_some_and(|scramble| {
+            hsc_paths::ALL_SCRAMBLES_FULL || scramble.ty == ScrambleType::Full
+        })
     }
     /// Returns whether the solve has replay events.
     pub fn has_replay(&self) -> bool {

@@ -11,6 +11,13 @@ use directories::ProjectDirs;
 /// build).
 pub const IS_OFFICIAL_BUILD: bool = std::option_env!("HSC_OFFICIAL_BUILD").is_some();
 
+/// Whether to consider all scrambles to be full scrambles. Controlled by the
+/// `HSC2_ALL_SCRAMBLES_FULL` env var.
+///
+/// This is intended for testing.
+pub const ALL_SCRAMBLES_FULL: bool =
+    !IS_OFFICIAL_BUILD && std::option_env!("HSC2_ALL_SCRAMBLES_FULL").is_some();
+
 const PREFS_FILE_NAME: &str = "hsc2-prefs";
 const PREFS_FILE_EXTENSION: &str = "kdl";
 

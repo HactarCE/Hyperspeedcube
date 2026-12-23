@@ -82,7 +82,7 @@ pub fn verify(
         .params()
         .ok_or(SolveVerificationError::NondeterministicScramble)?;
 
-    if scramble_params.ty != ScrambleType::Full {
+    if !hsc_paths::ALL_SCRAMBLES_FULL && scramble_params.ty != ScrambleType::Full {
         return Err(SolveVerificationError::NotFullyScrambled);
     }
 

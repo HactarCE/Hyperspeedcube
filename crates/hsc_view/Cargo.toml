@@ -18,6 +18,7 @@ workspace = true
 [dependencies]
 hsc_draw.workspace = true
 hsc_log.workspace = true
+hsc_paths.workspace = true
 hsc_prefs.workspace = true
 hypermath.workspace = true
 hyperpuzzle.workspace = true

@@ -2739,6 +2739,7 @@ name = "hsc_log"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "hsc_paths",
  "hyperkdl",
  "hyperkdl_derive",
  "hypuz_core",
@@ -2826,6 +2827,7 @@ dependencies = [
  "float-ord",
  "hsc_draw",
  "hsc_log",
+ "hsc_paths",
  "hsc_prefs",
  "hypermath",
  "hyperpuzzle",
