@@ -314,9 +314,12 @@ pub fn verify(
         }
     };
 
+    let mut puzzle_canonical_id = puzzle.id().clone();
+    puzzle_canonical_id.strip_versions();
+
     log::info!("Done verifying");
     Ok(SolveVerification {
-        puzzle_canonical_id: solve.puzzle.id.clone(),
+        puzzle_canonical_id: puzzle_canonical_id.to_string(),
         puzzle_version: solve.puzzle.version.clone(),
         solution_stm,
         used_filters,
