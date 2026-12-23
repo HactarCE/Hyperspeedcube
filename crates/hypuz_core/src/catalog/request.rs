@@ -149,7 +149,7 @@ impl<T: CatalogObject> Request<T> {
     /// the request from being canceled while it is blocking.
     pub fn get_blocking_weak(self) -> Option<CatalogResult<T>> {
         match self.inner {
-            RequestInner::Precomputed(result) => return Some(result),
+            RequestInner::Precomputed(result) => Some(result),
             RequestInner::Requested(generic_request) => {
                 let id = self.requested_id;
                 let catalog = generic_request.data.catalog.clone();

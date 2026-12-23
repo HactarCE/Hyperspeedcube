@@ -75,7 +75,7 @@ fn raw_string_literal<'src>() -> impl Clone + Parser<'src, &'src str, Token, Lex
             .repeated()
             .configure(|cfg, &hash_count: &usize| cfg.exactly(hash_count)),
     );
-    let contents = any().and_is(closing.clone().not()).repeated().to_slice();
+    let contents = any().and_is(closing.not()).repeated().to_slice();
 
     just('r')
         .ignore_then(just('#').repeated().count())

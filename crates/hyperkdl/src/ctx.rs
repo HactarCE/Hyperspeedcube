@@ -74,36 +74,36 @@ impl<'a> DeserCtx<'a> {
             }
         }
     }
-    /// Adds a warning: "expected node name {expected:?}"
+    /// Adds a warning: `expected node name {expected:?}`
     pub fn warn_wrong_node_name(&mut self, expected: &str, got: &str, span: SourceSpan) {
         let msg = format!("expected node name {expected:?}; got {got:?}");
         self.warn(span, msg);
     }
-    /// Adds a warning: "invalid value"
+    /// Adds a warning: `invalid value`
     pub fn warn_invalid(&mut self, span: SourceSpan) {
         self.warn(span, "invalid value");
     }
-    /// Adds a warning: "unknown property {k:?}"
+    /// Adds a warning: `unknown property {k:?}`
     pub fn warn_unknown_property(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown property {k:?}"));
     }
-    /// Adds a warning: "unknown child {k:?}"
+    /// Adds a warning: `unknown child {k:?}`
     pub fn warn_unknown_child(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown child {k:?}"));
     }
-    /// Adds a warning: "unknown node name {k:?}"
+    /// Adds a warning: `unknown node name {k:?}`
     pub fn warn_unknown_node_name(&mut self, k: &str, span: SourceSpan) {
         self.warn(span, format!("unknown node name {k:?}"));
     }
-    /// Adds a warning: "unused argument #{index}"
+    /// Adds a warning: `unused argument #{index}`
     pub fn warn_unused_arg(&mut self, index: usize, span: SourceSpan) {
         self.warn(span, format!("unused argument #{index}"));
     }
-    /// Adds a warning: "unused children"
+    /// Adds a warning: `unused children`
     pub fn warn_unused_children(&mut self, span: SourceSpan) {
         self.warn(span, "unused children");
     }
-    /// Adds a warning: "missing {thing_missing:?}"
+    /// Adds a warning: `missing {thing_missing:?}`
     pub fn warn_missing(&mut self, thing_missing: &str, span: SourceSpan) {
         self.warn(span, format!("missing {thing_missing:?}"));
     }

@@ -104,7 +104,7 @@ impl FilterExpr {
     ///
     /// - Flatten nested `&`/`|`
     /// - Cancel nested `!`
-    /// - DeMorgan's laws
+    /// - De Morgan's laws
     /// - If `full`: simplify `a & *`, `a & !*`, `a | *`, or `a | !*`
     ///
     /// The non-`full` mode is present in order to maintain lossless conversion
@@ -281,7 +281,7 @@ impl FilterExpr {
             ))
         }
     }
-    fn accumulate_references<'a>(&'a self, references: &mut HashSet<String>) {
+    fn accumulate_references(&self, references: &mut HashSet<String>) {
         match self {
             Self::None | Self::All | Self::AllStickers => (),
             Self::Color(c) => {
@@ -354,20 +354,20 @@ mod parser {
 
             let atom = {
                 let parens = just('(')
-                    .padded_by(padding.clone())
+                    .padded_by(padding)
                     .ignore_then(expr.clone())
-                    .then_ignore(just(')').padded_by(padding.clone()).or_not());
+                    .then_ignore(just(')').padded_by(padding).or_not());
 
                 let touched = just('[')
-                    .padded_by(padding.clone())
+                    .padded_by(padding)
                     .ignore_then(expr.clone())
-                    .then_ignore(just(']').padded_by(padding.clone()).or_not())
+                    .then_ignore(just(']').padded_by(padding).or_not())
                     .map(|e| FilterExpr::Touched(Box::new(e)));
 
                 let covered = just('{')
-                    .padded_by(padding.clone())
+                    .padded_by(padding)
                     .ignore_then(expr.clone())
-                    .then_ignore(just('}').padded_by(padding.clone()).or_not())
+                    .then_ignore(just('}').padded_by(padding).or_not())
                     .map(|e| FilterExpr::Covered(Box::new(e)));
 
                 let color = any()
@@ -376,7 +376,7 @@ mod parser {
                     .at_least(1)
                     .to_slice()
                     .map(|name: &str| FilterExpr::Color(name.to_owned()))
-                    .padded_by(padding.clone());
+                    .padded_by(padding);
 
                 let piece_type = just('\'')
                     .ignore_then(
@@ -389,41 +389,37 @@ mod parser {
                             .to_slice(),
                     )
                     .map(|name: &str| FilterExpr::PieceType(name.to_owned()))
-                    .padded_by(padding.clone());
+                    .padded_by(padding);
 
                 choice((
                     parens,
                     touched,
                     covered,
-                    just('*').to(FilterExpr::All).padded_by(padding.clone()),
-                    just('$')
-                        .to(FilterExpr::AllStickers)
-                        .padded_by(padding.clone()),
+                    just('*').to(FilterExpr::All).padded_by(padding),
+                    just('$').to(FilterExpr::AllStickers).padded_by(padding),
                     piece_type,
                     color,
                 ))
             };
 
-            let unary = choice((
-                just('!').padded_by(padding.clone()),
-                just('~').padded_by(padding.clone()),
-            ))
-            .ignored()
-            .repeated()
-            .collect::<Vec<_>>()
-            .then(atom)
-            .map(|(negations, mut atom)| {
-                for _ in negations {
-                    atom = FilterExpr::Not(Box::new(atom));
-                }
-                atom
-            });
+            let unary = choice((just('!'), just('~')))
+                .padded_by(padding)
+                .ignored()
+                .repeated()
+                .collect::<Vec<_>>()
+                .then(atom)
+                .map(|(negations, mut atom)| {
+                    for _ in negations {
+                        atom = FilterExpr::Not(Box::new(atom));
+                    }
+                    atom
+                });
 
             let intersection = unary
                 .clone()
                 .then(
                     just('&')
-                        .padded_by(padding.clone())
+                        .padded_by(padding)
                         .ignore_then(unary.or_not())
                         .repeated()
                         .collect::<Vec<_>>(),
@@ -434,11 +430,11 @@ mod parser {
                     fold_and(factors)
                 });
 
-            let union = intersection
+            intersection
                 .clone()
                 .then(
                     just('|')
-                        .padded_by(padding.clone())
+                        .padded_by(padding)
                         .ignore_then(intersection.or_not())
                         .repeated()
                         .collect::<Vec<_>>(),
@@ -447,9 +443,7 @@ mod parser {
                     let mut terms = vec![first];
                     terms.extend(rest.into_iter().flatten());
                     fold_or(terms)
-                });
-
-            union
+                })
         })
         .then_ignore(any().repeated())
         .or_not()

@@ -1091,7 +1091,7 @@ impl PuzzleSimulation {
         log::trace!("Loading file ...");
 
         let puzzle = &migrated_puzzle.object;
-        let mut ret = Self::new(&puzzle);
+        let mut ret = Self::new(puzzle);
 
         let is_replay = replay.unwrap_or(false);
         ret.replay = is_replay.then(Vec::new);

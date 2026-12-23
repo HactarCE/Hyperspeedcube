@@ -1,5 +1,9 @@
 use super::*;
 
+/// Hook to modify catalog objects after generation.
+///
+/// This is primarily intended for programmatically adding presets in a way that
+/// is user-extensible, such as default color schemes for duoprism generators.
 pub struct CatalogHook<T> {
     /// ID of the catalog object to modify.
     ///

@@ -84,7 +84,7 @@ impl PuzzleView {
 
             colors,
             temp_colors: None,
-            styles: PuzzleStyleStates::new(Arc::clone(&puzzle)),
+            styles: PuzzleStyleStates::new(Arc::clone(puzzle)),
             filters: PuzzleFiltersState::new(prefs.first_custom_style()),
 
             show_puzzle_hover: false,

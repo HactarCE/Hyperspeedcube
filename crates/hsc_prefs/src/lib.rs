@@ -48,7 +48,7 @@ static DEFAULT_PREFS_KDL: LazyLock<kdl::KdlDocument> = LazyLock::new(|| {
         .parse()
         .expect("error parsing default prefs as KDL")
 });
-pub static DEFAULT_PREFS: LazyLock<Preferences> = LazyLock::new(|| Preferences::default());
+pub static DEFAULT_PREFS: LazyLock<Preferences> = LazyLock::new(Preferences::default);
 
 pub const DEFAULT_VIEW_PRESET_NAME: &str = "Normal";
 pub const DEFAULT_ANIMATION_PRESET_NAME: &str = "Medium";
@@ -220,8 +220,8 @@ impl Preferences {
         Some(self.postprocessed())
     }
     fn postprocessed(mut self) -> Self {
-        for (_, puzzle_filter_prefs) in &mut self.filters {
-            puzzle_filter_prefs.link_style_refs(&self.filter_styles)
+        for puzzle_filter_prefs in self.filters.values_mut() {
+            puzzle_filter_prefs.link_style_refs(&self.filter_styles);
         }
         self
     }

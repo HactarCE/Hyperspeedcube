@@ -6,8 +6,6 @@ use hypuz_core::Component;
 use hypuz_core::notation::Transform;
 use hypuz_core::prelude::*;
 
-use crate::TwistKey;
-
 /// Vantage set data for an N-dimensional Euclidean puzzle.
 #[derive(Debug, Clone)]
 pub struct NdEuclidViewOffset {

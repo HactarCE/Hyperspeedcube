@@ -155,7 +155,7 @@ where
         r
     }
 
-    pub fn show<'b>(
+    pub fn show(
         mut self,
         ui: &mut egui::Ui,
         presets_set: Option<&str>,
@@ -432,7 +432,7 @@ where
         r.response
     }
 
-    pub fn show_preset_editor<'b>(
+    pub fn show_preset_editor(
         &mut self,
         ui: &mut egui::Ui,
         add_contents: impl FnOnce(PrefsUi<'_, T>),

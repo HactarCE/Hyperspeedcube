@@ -192,16 +192,16 @@ fn expect_entry<T: hyperkdl::ValueSchema>(
 ) -> Option<T> {
     let expected_str = || match expected_name {
         Some(s) => format!("property `{s}`"),
-        None => format!("argument"),
+        None => "argument".to_string(),
     };
 
     let Some(entry) = entry else {
-        ctx.warn(parent_span, &format!("missing required {}", expected_str()));
+        ctx.warn(parent_span, format!("missing required {}", expected_str()));
         return None;
     };
 
     if entry.name().map(|name| name.value()) != expected_name {
-        ctx.warn(entry.span(), &format!("expected {}", expected_str()));
+        ctx.warn(entry.span(), format!("expected {}", expected_str()));
         return None;
     }
 

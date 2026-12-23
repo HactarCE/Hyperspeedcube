@@ -91,11 +91,7 @@ impl FromValue for ConstraintSet {
 impl From<ConstraintSet> for ValueData {
     fn from(value: ConstraintSet) -> Self {
         Self::List(Arc::new(
-            value
-                .constraints
-                .into_iter()
-                .map(|constraint| hps_value(constraint))
-                .collect(),
+            value.constraints.into_iter().map(hps_value).collect(),
         ))
     }
 }
@@ -200,11 +196,7 @@ impl FromValue for LayerSet {
 impl From<LayerSet> for ValueData {
     fn from(value: LayerSet) -> Self {
         Self::List(Arc::new(
-            value
-                .elements
-                .into_iter()
-                .map(|element| hps_value(element))
-                .collect(),
+            value.elements.into_iter().map(hps_value).collect(),
         ))
     }
 }

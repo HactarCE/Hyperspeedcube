@@ -241,7 +241,7 @@ fn single_argument_of_node<'a>(node: &'a KdlNode, mut ctx: DeserCtx<'_>) -> Opti
     let mut arg_index = 0;
     for entry in node.entries() {
         if entry.name().is_none() && ret.is_none() {
-            ret = Some(entry)
+            ret = Some(entry);
         } else {
             ctx.warn_unused_entry(&mut arg_index, entry);
         }

@@ -67,7 +67,7 @@ fn replace_spans_in_str(source: &str, replacements: &[(hypuz_notation::Span, Str
     let mut i = 0;
     for (span, new_text) in replacements {
         ret.push_str(&source[i..span.start]);
-        ret.push_str(&new_text);
+        ret.push_str(new_text);
         i = span.end;
     }
     ret.push_str(&source[i..]);

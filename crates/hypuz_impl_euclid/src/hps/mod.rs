@@ -160,8 +160,7 @@ fn named_point_orbit_from_value(
         );
 
         let init_vector = value.to::<Vector>()?;
-        NamedPointOrbitSpec::from_autonames(generators, init_vector, autonames.map(|s| s.into()))
-            .at(ctx.caller_span)
+        NamedPointOrbitSpec::from_autonames(generators, init_vector, autonames).at(ctx.caller_span)
     } else {
         Err(value.type_error(Type::Map | Type::Vec))
     }

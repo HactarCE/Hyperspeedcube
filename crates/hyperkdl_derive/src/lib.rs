@@ -491,7 +491,7 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
                 crate::from_kdl::gen_field_variables(&kdl_fields),
                 crate::from_kdl::gen_unpack_children(quote!(doc), &kdl_fields),
                 crate::from_kdl::gen_construct_struct(
-                    &type_name,
+                    type_name,
                     quote!(doc.span()),
                     &data_struct.fields,
                     &kdl_fields,
@@ -502,7 +502,7 @@ fn gen_kdl_doc(input: DeriveInput) -> syn::Result<TokenStream> {
             let to_kdl_impl = TokenStream::from_iter([
                 {
                     let destructuring_pattern = crate::to_kdl::gen_destructure_struct_pattern(
-                        &type_name,
+                        type_name,
                         &data_struct.fields,
                         &kdl_fields,
                     );
@@ -565,7 +565,7 @@ fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
                 crate::from_kdl::gen_field_variables(&kdl_fields),
                 crate::from_kdl::gen_unpack_node_contents(&kdl_fields),
                 crate::from_kdl::gen_construct_struct(
-                    &type_name,
+                    type_name,
                     quote!(node.span()),
                     &data_struct.fields,
                     &kdl_fields,
@@ -576,7 +576,7 @@ fn gen_kdl_node_contents(input: DeriveInput) -> syn::Result<TokenStream> {
             let to_kdl_impl = TokenStream::from_iter([
                 {
                     let destructuring_pattern = crate::to_kdl::gen_destructure_struct_pattern(
-                        &type_name,
+                        type_name,
                         &data_struct.fields,
                         &kdl_fields,
                     );
@@ -655,7 +655,7 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
                 crate::from_kdl::gen_field_variables(&kdl_fields),
                 crate::from_kdl::gen_unpack_node_contents(&kdl_fields),
                 crate::from_kdl::gen_construct_struct(
-                    &type_name,
+                    type_name,
                     quote!(node.span()),
                     &data_struct.fields,
                     &kdl_fields,
@@ -666,7 +666,7 @@ fn gen_kdl_node(input: DeriveInput) -> syn::Result<TokenStream> {
             let to_kdl_impl = TokenStream::from_iter([
                 {
                     let destructuring_pattern = crate::to_kdl::gen_destructure_struct_pattern(
-                        &type_name,
+                        type_name,
                         &data_struct.fields,
                         &kdl_fields,
                     );

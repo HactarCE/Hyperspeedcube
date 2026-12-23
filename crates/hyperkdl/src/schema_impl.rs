@@ -61,7 +61,7 @@ fn single_argument_of_node<'a>(node: &'a KdlNode, mut ctx: DeserCtx<'_>) -> Opti
     let mut arg_index = 0;
     for entry in node.entries() {
         if entry.name().is_none() && ret.is_none() {
-            ret = Some(entry)
+            ret = Some(entry);
         } else {
             ctx.warn_unused_entry(&mut arg_index, entry);
         }
@@ -129,7 +129,7 @@ impl ValueSchema for usize {
 
 impl ValueSchema for f64 {
     fn from_kdl_value(value: &KdlValue) -> Option<Self> {
-        value.as_float().map(|f| f)
+        value.as_float()
     }
 
     fn to_kdl_value(&self) -> KdlValue {
@@ -145,7 +145,7 @@ impl ValueSchema for f32 {
         // Casting to f64 with `as` would serialize with unnecessary precision.
         // (e.g., 0.1 becomes 0.10000000149011612). Instead, convert to string
         // and back if possible.
-        KdlValue::Float(self.to_string().parse().unwrap_or_else(|_| *self as f64))
+        KdlValue::Float(self.to_string().parse().unwrap_or(*self as f64))
     }
 }
 

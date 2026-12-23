@@ -224,6 +224,7 @@ impl Signature {
     }
 }
 
+#[expect(clippy::doc_markdown)] // DigiCert is not code
 /// Removes certificates that duplicate the trusted certificates in `pem` from a
 /// DER-encoded RFC 3161 `TimeStampResp`.
 ///

@@ -121,7 +121,7 @@ impl SymmetricTwistSystemComponent {
     /// Parses a named point set as it would appear in a twist family.
     ///
     /// Returns `None` if any name cannot be resolved.
-    fn parse_named_point_set<'a>(&self, named_point_set_str: &'a str) -> Option<NamedPointSet> {
+    fn parse_named_point_set(&self, named_point_set_str: &str) -> Option<NamedPointSet> {
         named_point_set_str
             .split(self.twist_family_separator)
             // when separator is "", ignore empty substrings at beginning & end
@@ -301,7 +301,7 @@ impl SymmetricTwistSystemComponent {
 
                 #[cfg(any(debug_assertions, test))]
                 self.assert_stabilizer_twist_transform_is_correct(
-                    &stabilizer_family,
+                    stabilizer_family,
                     element,
                     unit_twist.period,
                 );
@@ -966,7 +966,7 @@ impl JumbleStopInfo {
             let to_prev = find_simple_transform_for_angle(transforms, -residue);
             Ok(Self {
                 angle,
-                to_doctrinaire_prefer_next: to_next.or_else(|_| to_prev)?,
+                to_doctrinaire_prefer_next: to_next.or(to_prev)?,
                 to_doctrinaire_prefer_prev: to_prev.or(to_next)?,
             })
         }

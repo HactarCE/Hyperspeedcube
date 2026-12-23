@@ -27,7 +27,6 @@ mod placeholder;
 mod spec;
 mod stabilizer_family;
 mod state;
-mod twist_key;
 mod twist_system;
 mod vantage_group;
 
@@ -46,7 +45,6 @@ pub use placeholder::PLACEHOLDER_PUZZLE;
 pub use spec::*;
 pub use stabilizer_family::StabilizerFamily;
 pub use state::{NdEuclidPuzzleStateRenderData, ProductPuzzleState};
-pub use twist_key::TwistKey;
 pub use twist_system::{
     AxisOrbitJumbleData, JumbleStop, JumbleStopInfo, JumbleTransform, PerJumbleStop,
     SymmetricTwistSystemAxisOrbit, SymmetricTwistSystemComponent, UniqueMinimalClockwiseGenerator,
@@ -269,8 +267,7 @@ fn build_product_puzzle_impl(build_ctx: BuildCtx) -> Result<MigratedCatalogObjec
     let twists = match puzzle_product.twists_id() {
         Some(twists_id) => build_ctx.build_blocking::<TwistSystem>(&twists_id)?.object,
         None => TwistSystemProduct::new_empty(puzzle_product.ndim())
-            .build(&build_ctx, &mut build_ctx.warn_fn())?
-            .into(),
+            .build(&build_ctx, &mut build_ctx.warn_fn())?,
     };
     let puzzle =
         puzzle_product.build(&build_ctx, meta, colors, twists, &mut build_ctx.warn_fn())?;

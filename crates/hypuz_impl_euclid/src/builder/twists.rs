@@ -37,7 +37,6 @@ pub struct TwistSystemFactor {
 }
 
 impl TwistSystemFactor {
-    #[must_use]
     fn offset_ids_by(
         &self,
         axis_id_offset: usize,
@@ -814,7 +813,8 @@ impl TwistSystemProduct {
 
                 build_ctx.push_task("computing unit twist transform");
                 let opt_unit_twist_transform = if secondary.is_empty() {
-                    unit_twist_transform(&self.group, &coset, &[first_axis_vector.clone()])
+                    let stabilized_vectors = std::slice::from_ref(first_axis_vector);
+                    unit_twist_transform(&self.group, &coset, stabilized_vectors)
                 } else {
                     let secondary_vector = secondary.vector(&self.named_point_vectors);
                     let stabilized_vectors = [first_axis_vector.clone(), secondary_vector];

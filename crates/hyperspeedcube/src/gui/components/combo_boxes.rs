@@ -107,7 +107,7 @@ impl<T: Clone + PartialEq> egui::Widget for FancyComboBox<'_, T> {
         let preferred_width = text_width.at_least(ui.spacing().combo_width);
         let mut w = preferred_width.at_most(self.max_width);
         if w < f32::INFINITY {
-            combo_box = combo_box.width(w)
+            combo_box = combo_box.width(w);
         }
 
         let mut r = combo_box.show_ui(ui, |ui| {

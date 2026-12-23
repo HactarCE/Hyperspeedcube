@@ -5,6 +5,8 @@ use hypuz_util::ti::{IndexOutOfRange, TiVec, TypedIndex, TypedIndexIter};
 use super::*;
 use crate::{NameError, Names};
 
+// TODO: delete this, probably
+
 /// Immutable bi-directional map between IDs and name specifications.
 #[derive(Debug, Default, Clone)]
 pub struct NameSpecBiMap<I> {

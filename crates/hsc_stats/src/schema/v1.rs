@@ -6,11 +6,8 @@ use kdl::*;
 use super::v2::StatsDb;
 use crate::Error;
 
-/// Statistics file version.
-pub const STATS_FILE_VERSION: i128 = 1;
-
 /// Deserializes a version 1 statistics file.
-pub fn deserialize(mut doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<StatsDb, Error> {
+pub fn deserialize(doc: KdlDocument, warnings: &mut Vec<Warning>) -> Result<StatsDb, Error> {
     Ok(StatsDb {
         last_modified: None,
         puzzles: hyperkdl::ChildrenMap::<_, TrivialProxy>::proxy_from_kdl_doc(
