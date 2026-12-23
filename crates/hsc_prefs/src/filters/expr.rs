@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
 
+use hypuz_core::notation::Str;
 use hypuz_core::prelude::*;
 use itertools::Itertools;
 
@@ -265,10 +266,10 @@ impl FilterExpr {
 
     /// Migrates color names in a filter expression string without fully parsing
     /// it.
-    pub fn migrate<T: AsRef<str> + for<'a> From<&'a str>>(
+    pub fn migrate(
         filter_expr_string: &str,
-        mut migrate_color_name: impl FnMut(&str) -> T,
-        mut migrate_piece_type_name: impl FnMut(&str) -> T,
+        mut migrate_color_name: impl FnMut(&str) -> Option<Str>,
+        mut migrate_piece_type_name: impl FnMut(&str) -> Option<Str>,
     ) -> String {
         let mut out = String::with_capacity(filter_expr_string.len());
         let mut i = 0;
@@ -279,13 +280,18 @@ impl FilterExpr {
                 let end = rest[1..]
                     .find(|c: char| c.is_whitespace() || parser::OPERATORS.contains(c) || c == '\'')
                     .map_or(filter_expr_string.len(), |offset| i + 1 + offset);
-                out.push_str(migrate_piece_type_name(&filter_expr_string[i + 1..end]).as_ref());
+                out.push('\'');
+                let old_name = &filter_expr_string[i + 1..end];
+                let new_name = migrate_piece_type_name(&old_name);
+                out.push_str(new_name.as_deref().unwrap_or(old_name));
                 i = end;
             } else if hypuz_core::notation::charsets::is_family_char(c) {
                 let end = i + rest
                     .find(|c: char| !hypuz_core::notation::charsets::is_family_char(c))
                     .unwrap_or(rest.len());
-                out.push_str(migrate_color_name(&filter_expr_string[i..end]).as_ref());
+                let old_name = &filter_expr_string[i..end];
+                let new_name = migrate_color_name(old_name);
+                out.push_str(new_name.as_deref().unwrap_or(old_name));
                 i = end;
             } else {
                 out.push(c);

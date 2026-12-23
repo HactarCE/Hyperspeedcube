@@ -84,7 +84,7 @@ pub fn crash_report_dir() -> Result<&'static Path, NoPaths> {
 /// failure.
 pub fn move_to_backup_file(original: &Path) {
     let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
-    let backup_path = backup_path(original, now);
+    let backup_path = backup_path_at(original, now);
 
     match std::fs::rename(original, &backup_path) {
         Ok(()) => {
@@ -101,22 +101,27 @@ pub fn move_to_backup_file(original: &Path) {
         }
     }
 }
-fn backup_path(original: &Path, now: time::OffsetDateTime) -> PathBuf {
+/// Returns the path that [`move_to_backup_file()`] would move `original` to.
+pub fn backup_path(original: &Path) -> PathBuf {
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    backup_path_at(original, now)
+}
+fn backup_path_at(original: &Path, now: time::OffsetDateTime) -> PathBuf {
     let mut ret = original.to_owned();
 
     let stem = match ret.file_stem() {
         Some(stem) => stem.to_string_lossy().into_owned(),
         None => "unknown".to_string(),
     };
-    let extension = match ret.extension() {
-        Some(extension) => extension.to_string_lossy().into_owned(),
-        None => "txt".to_string(),
+    let suffix = match ret.extension() {
+        Some(extension) => format!(".{}", extension.to_string_lossy()),
+        None => String::new(),
     };
 
     ret.pop();
 
     ret.push(format!(
-        "{stem}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_bak.{extension}",
+        "{stem}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_bak{suffix}",
         now.year(),
         now.month() as u8,
         now.day(),

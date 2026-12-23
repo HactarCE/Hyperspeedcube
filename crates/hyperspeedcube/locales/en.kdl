@@ -73,6 +73,8 @@ menu {
   }
   settings {
     title "Settings"
+    show_data_dir "Show data directory"
+    migrate "Migrate data…"
     theme {
       system "System"
       dark "Dark"
@@ -1302,28 +1304,41 @@ eula """
 eula_checkbox "I promise I am ok with bugs (and all the other stuff above)"
 
 migration {
+  title "Migrate settings and data"
   explain """
-    # Migration
+    Hyperspeedcube or its puzzle definitions have updated.
+    Do you want to migrate your settings and data to the new version?
 
-    Hyperspeedcube or its puzzle definitions have updated and now your user data is out of date.
+    Old version: **{{old_version}}**  
+    New version: **{{new_version}}**
 
-    Old: **{old_version}**
-    New: **{new_version}**
+    ## Why?
 
-    If you plan to stay on the new version, you should migrate your preferences and solves. If you plan to downgrade, you should not.
+    If you plan to stay on the new version, you should migrate your preferences and solves.
+    If you might downgrade, you should not.
+
+    ## What if I don't?
+
+    You can use the new version without migrating, but your old settings and solves might not be recognized.
+    They will still be preserved, and can be accessed by migrating or loading the old version of the application.
   """
+  migrate "Migrate"
+  dismiss "Do not migrate"
   migrations {
     heading "Migrations to apply"
-    color_schemes "Color system IDs in preferences"
-    filters "Puzzle IDs in filter presets in preferences"
-    solves_dir "Puzzle IDs in solves directory"
-    stats "Puzzle IDs in statistics file"
+
+    color_system_ids "Color system IDs"
+    puzzle_ids "Puzzle IDs"
+
+    prefs "Preferences"
+    solves_dir "Solves directory"
+    stats "Statistics file"
   }
   backup {
     heading "Backups to create"
-    backup_preferences "Preferences file ({filename})"
-    backup_solves_dir "Solves directory ({dirname}, {size})"
-    stats "Statistics file ({filename})"
+    backup_preferences "Preferences file (`{{filename}}`)"
+    backup_solves_dir "Solves directory (`{{dirname}}`, {{size}})"
+    stats "Statistics file (`{{filename}}`)"
   }
 }
 

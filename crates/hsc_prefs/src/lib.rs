@@ -11,7 +11,8 @@ use std::sync::LazyLock;
 
 use eyre::{OptionExt, eyre};
 use hyperkdl::NodeContentsSchemaProxy;
-use hypuz_core::{PerColor, PerspectiveDim, Puzzle, Rgb, notation::Str};
+use hypuz_core::notation::Str;
+use hypuz_core::{PerColor, PerspectiveDim, Puzzle, Rgb};
 use indexmap::IndexMap;
 
 mod animation;
@@ -259,22 +260,27 @@ impl Preferences {
     /// Color and piece type names are only migrated if the ID changed. This
     /// should happen because changing the color or piece type names should
     /// trigger a version bump.
-    pub fn migrate_ids(
+    ///
+    /// All callbacks may return `None` in case of error.
+    pub fn migrate_ids<'a>(
         &mut self,
-        migrate_puzzle_id: impl Fn(&str) -> String,
-        migrate_color_system_id: impl Fn(&str) -> String,
-        color_names_in_color_system: impl Fn(&str) -> &PerColor<Str>,
-        migrate_color_name_from_puzzle: impl Fn(&str, &str) -> Str,
-        migrate_color_name_from_color_system: impl Fn(&str, &str) -> Str,
-        migrate_piece_type_name_in_puzzle: impl Fn(&str, &str) -> Str,
+        migrate_puzzle_id: impl Fn(&str) -> Option<String>,
+        migrate_color_system_id: impl Fn(&str) -> Option<String>,
+        color_names_in_color_system: impl Fn(&str) -> Option<&'a PerColor<Str>>,
+        migrate_color_name_from_puzzle: impl Fn(&str, &str) -> Option<Str>,
+        migrate_color_name_from_color_system: impl Fn(&str, &str) -> Option<Str>,
+        migrate_piece_type_name_in_puzzle: impl Fn(&str, &str) -> Option<Str>,
     ) {
         // Migrate color schemes.
         self.color_schemes.0 = std::mem::take(&mut self.color_schemes.0)
             .into_iter()
             .map(|(old_id, mut color_system_prefs)| {
-                let new_id = migrate_color_system_id(&old_id);
+                let Some(new_id) = migrate_color_system_id(&old_id) else {
+                    return (old_id, color_system_prefs);
+                };
                 if new_id != old_id {
-                    color_system_prefs.migrate(color_names_in_color_system(&new_id), |c| {
+                    let new_color_names = color_names_in_color_system(&new_id);
+                    color_system_prefs.migrate(new_color_names, |c| {
                         migrate_color_name_from_color_system(&old_id, &c)
                     });
                 }
@@ -286,7 +292,9 @@ impl Preferences {
         self.filters = std::mem::take(&mut self.filters)
             .into_iter()
             .map(|(old_id, mut filter_prefs)| {
-                let new_id = migrate_puzzle_id(&old_id);
+                let Some(new_id) = migrate_puzzle_id(&old_id) else {
+                    return (old_id, filter_prefs);
+                };
                 let presets = std::iter::chain(
                     filter_prefs
                         .presets

@@ -3,7 +3,7 @@ use std::hash::Hash;
 
 use hyperkdl::{DocSchemaProxy, NodeContentsSchemaProxy};
 use hypuz_core::notation::Str;
-use hypuz_core::{ColorSystem, PaletteColor, Rgb};
+use hypuz_core::{ColorSystem, PaletteColor, PerColor, Rgb};
 use indexmap::IndexMap;
 use itertools::Itertools;
 
@@ -36,14 +36,16 @@ impl hyperkdl::DocSchema for ColorScheme {
 impl ColorScheme {
     pub fn migrate(
         &mut self,
-        new_color_names: &[Str],
-        mut migrate_color_name: impl FnMut(Str) -> Str,
+        new_color_names: Option<&PerColor<Str>>,
+        mut migrate_color_name: impl FnMut(&str) -> Option<Str>,
     ) {
         self.0 = std::mem::take(&mut self.0)
             .into_iter()
-            .map(|(k, v)| (migrate_color_name(k), v))
+            .map(|(k, v)| (migrate_color_name(&k).unwrap_or(k), v))
             .collect();
-        crate::enforce_map_keys(&mut self.0, new_color_names);
+        if let Some(new_color_names) = new_color_names {
+            crate::enforce_map_keys(&mut self.0, &**new_color_names);
+        }
     }
 }
 
@@ -335,8 +337,8 @@ impl ColorSystemPreferences {
     /// Migrates catalog IDs and color names.
     pub fn migrate(
         &mut self,
-        new_color_names: &[Str],
-        mut migrate_color_name: impl FnMut(Str) -> Str,
+        new_color_names: Option<&PerColor<Str>>,
+        mut migrate_color_name: impl FnMut(&str) -> Option<Str>,
     ) {
         for scheme in self.schemes.iter_all_values_mut() {
             scheme.migrate(new_color_names, &mut migrate_color_name);

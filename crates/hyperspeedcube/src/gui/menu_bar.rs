@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use hcegui::mdi::{IconButton, MDI_SMALL};
 use hyperpuzzle::ScrambleType;
 use material_design_icons::{THEME_LIGHT_DARK, WEATHER_SUNNY, WHITE_BALANCE_SUNNY};
@@ -8,6 +10,7 @@ use crate::gui::ext::ResponseExt;
 use crate::gui::markdown::md;
 use crate::gui::tabs::UtilityTab;
 use crate::gui::util::menu_button_that_stays_open;
+use crate::migration_check::MigrationCheck;
 use crate::{L, open_dir};
 
 pub fn build(ui: &mut egui::Ui, app_ui: &mut AppUi) {
@@ -242,6 +245,38 @@ fn draw_menu_buttons(ui: &mut egui::Ui, app_ui: &mut AppUi) {
         prefs_ui.checkbox(&L.prefs.online_mode, access!(.online_mode));
         prefs_ui.checkbox(&L.prefs.check_for_updates, access!(.check_for_updates));
         ui.separator();
+
+        if hsc_paths::prefs_file().is_ok()
+            || hsc_paths::stats_file().is_ok()
+            || hsc_paths::solves_dir().is_ok()
+            || hsc_paths::hps_dir().is_ok()
+        {
+            ui.menu_button(L.menu.settings.show_data_dir, |ui| {
+                fn show_path_button(ui: &mut egui::Ui, opt_path: Option<&Path>, parent: bool) {
+                    if let Some(path) = opt_path
+                        && let Some(dir) = if parent { path.parent() } else { Some(path) }
+                        && let Some(file_name) = path.file_name()
+                        && ui
+                            .button(egui::RichText::new(file_name.to_string_lossy()).monospace())
+                            .clicked()
+                    {
+                        ui.close();
+                        crate::open_dir(dir);
+                    }
+                }
+
+                show_path_button(ui, hsc_paths::prefs_file().ok(), true);
+                show_path_button(ui, hsc_paths::stats_file().ok(), true);
+                show_path_button(ui, hsc_paths::solves_dir().ok(), false);
+                show_path_button(ui, hsc_paths::hps_dir().ok(), false);
+            });
+        }
+        if ui.button(L.menu.settings.migrate).clicked() {
+            ui.close();
+            app_ui.app.migration_check = MigrationCheck::new(&app_ui.app.prefs, &app_ui.app.stats);
+        }
+        ui.separator();
+
         theme_preference_buttons(ui);
 
         app_ui.app.prefs.needs_save |= changed;

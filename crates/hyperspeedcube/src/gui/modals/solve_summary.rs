@@ -174,67 +174,46 @@ impl SolveSummaryModal {
         })
     }
 
-    /// Shows the modal and returns whether to close it.
+    /// Shows the modal contents.
     pub fn show(&mut self, ui: &mut egui::Ui, app: &mut App) {
-        ui.vertical_centered(|ui| {
-            ui.heading(L.solve_summary.title.with(&self.puzzle.meta.name));
-
-            let title_rect = ui.min_rect();
-
-            let button_center =
-                title_rect.right_center() - egui::vec2(title_rect.height() / 2.0, 0.0);
-            let button_size = egui::Vec2::splat(ui.spacing().icon_width);
-            let button_rect = egui::Rect::from_center_size(button_center, button_size)
-                .round_to_pixels_ui_inward(ui);
-
-            if crate::gui::util::close_button(ui, button_rect).clicked() {
-                ui.close();
-            }
-        });
-
-        ui.separator();
-
-        egui::ScrollArea::both()
-            .id_salt(unique_id!())
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 1.0); // TODO: workaround for https://github.com/emilk/egui/issues/7910
-                egui::Frame::new()
-                    .inner_margin(egui::vec2(24.0, 12.0))
-                    .show(ui, |ui| {
-                        ui.group(|ui| {
-                            egui::ScrollArea::horizontal()
-                                .id_salt(unique_id!())
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    self.show_comparison_table(ui, &app.leaderboards);
-                                });
+        super::show_modal(
+            ui,
+            &L.solve_summary.title.with(&self.puzzle.meta.name),
+            500.0,
+            |ui| {
+                ui.group(|ui| {
+                    egui::ScrollArea::horizontal()
+                        .id_salt(unique_id!())
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            self.show_comparison_table(ui, &app.leaderboards);
                         });
+                });
 
-                        ui.group(|ui| {
-                            ui.set_width(ui.available_width());
-                            self.show_save_button(ui, &mut app.stats);
-                        });
-                        ui.group(|ui| {
-                            ui.set_width(ui.available_width());
-                            if self.is_leaderboard_eligible {
-                                ui.add(crate::gui::components::LeaderboardsUi(&app.leaderboards));
-                                ui.separator();
-                                self.show_timestamp_button(ui);
-                                self.show_leaderboard_submit_ui(ui, &app.leaderboards.lock());
-                            } else {
-                                self.show_timestamp_button(ui);
-                                ui.label(L.solve_summary.leaderboards.ineligible);
-                            }
-                        });
+                ui.group(|ui| {
+                    ui.set_width(ui.available_width());
+                    self.show_save_button(ui, &mut app.stats);
+                });
+                ui.group(|ui| {
+                    ui.set_width(ui.available_width());
+                    if self.is_leaderboard_eligible {
+                        ui.add(crate::gui::components::LeaderboardsUi(&app.leaderboards));
+                        ui.separator();
+                        self.show_timestamp_button(ui);
+                        self.show_leaderboard_submit_ui(ui, &app.leaderboards.lock());
+                    } else {
+                        self.show_timestamp_button(ui);
+                        ui.label(L.solve_summary.leaderboards.ineligible);
+                    }
+                });
 
-                        ui.add_space(20.0);
+                ui.add_space(20.0);
 
-                        md(ui, L.solve_summary.reopen_hint);
+                md(ui, L.solve_summary.reopen_hint);
 
-                        self.show_special_puzzle_message(ui, app);
-                    });
-            });
+                self.show_special_puzzle_message(ui, app);
+            },
+        );
     }
 
     fn show_save_button(&mut self, ui: &mut egui::Ui, stats: &mut StatsDb) {
