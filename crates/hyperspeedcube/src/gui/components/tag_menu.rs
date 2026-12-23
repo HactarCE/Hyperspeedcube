@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use hyperpuzzle::prelude::*;
 use itertools::Itertools;
 
-use super::{FilterCheckbox, FilterCheckboxState};
+use super::{FancyCheckbox, FancyCheckboxState};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 enum TagFilterState {
@@ -194,18 +194,18 @@ impl TagMenu {
         {
             Some(TagFilterState::Included) => {
                 tag_state = Some(true);
-                FilterCheckboxState::Coherent(&mut tag_state)
+                FancyCheckboxState::Coherent(&mut tag_state)
             }
             Some(TagFilterState::Excluded) => {
                 tag_state = Some(false);
-                FilterCheckboxState::Coherent(&mut tag_state)
+                FancyCheckboxState::Coherent(&mut tag_state)
             }
-            Some(TagFilterState::Mixed) => FilterCheckboxState::Mixed,
-            None => FilterCheckboxState::Coherent(&mut tag_state),
+            Some(TagFilterState::Mixed) => FancyCheckboxState::Mixed,
+            None => FancyCheckboxState::Coherent(&mut tag_state),
         };
 
-        let r = ui.add(FilterCheckbox::new(
-            super::FilterCheckboxAllowedStates::NeutralShowHide,
+        let r = ui.add(FancyCheckbox::new(
+            super::FancyCheckboxAllowedStates::NeutralShowHide,
             tag_subtree_state,
             display,
         ));

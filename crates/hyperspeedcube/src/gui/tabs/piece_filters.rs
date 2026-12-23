@@ -17,7 +17,7 @@ use crate::L;
 use crate::app::App;
 use crate::gui::EguiValue;
 use crate::gui::components::{
-    FancyComboBox, FilterCheckbox, FilterCheckboxAllowedStates, HelpHoverWidget,
+    FancyCheckbox, FancyCheckboxAllowedStates, FancyComboBox, HelpHoverWidget,
     PRESET_NAME_TEXT_EDIT_WIDTH, PresetHeaderUi, PresetSaveStatus, TextEditPopup,
     TextEditPopupResponse,
 };
@@ -945,11 +945,11 @@ fn show_filter_checkboxes_ui(
     let _ = filters.colors.resize(puzzle.colors.len());
     let _ = filters.piece_types.resize(puzzle.piece_types.len());
 
-    let allowed_states = FilterCheckboxAllowedStates::NeutralShowHide;
+    let allowed_states = FancyCheckboxAllowedStates::NeutralShowHide;
     egui::collapsing_header::CollapsingState::load_with_default_open(ui, unique_id!(&id), true)
         .show_header(ui, |ui| {
             let mut common_state = get_common_state(filters.colors.iter_values());
-            let r = ui.add(FilterCheckbox::new(
+            let r = ui.add(FancyCheckbox::new(
                 allowed_states,
                 common_state.as_mut(),
                 L.piece_filters.checkboxes.colors,
@@ -986,7 +986,7 @@ fn show_filter_checkboxes_ui(
                             itertools::izip!(states, rgbs, color_names)
                         {
                             let r = ui.add(
-                                FilterCheckbox::new(allowed_states, Some(state), &**display_name)
+                                FancyCheckbox::new(allowed_states, Some(state), &**display_name)
                                     .color(rgb.to_egui_color32(), max_color_name_width),
                             );
                             *changed |= r.changed();
@@ -1029,8 +1029,8 @@ fn show_piece_type_hierarchy(
     .show_header(ui, |ui| {
         let mut common_state =
             get_common_state(hierarchy.types.iter().map(|ty| &filter_states[ty]));
-        let r = ui.add(FilterCheckbox::new(
-            FilterCheckboxAllowedStates::NeutralHide,
+        let r = ui.add(FancyCheckbox::new(
+            FancyCheckboxAllowedStates::NeutralHide,
             common_state.as_mut(),
             name,
         ));
@@ -1050,8 +1050,8 @@ fn show_piece_type_hierarchy(
                 }
                 PieceTypeHierarchyNodeContents::Type(ty) => {
                     let r = &ui.add(
-                        FilterCheckbox::new(
-                            FilterCheckboxAllowedStates::NeutralHide,
+                        FancyCheckbox::new(
+                            FancyCheckboxAllowedStates::NeutralHide,
                             Some(&mut filter_states[*ty]),
                             name,
                         )

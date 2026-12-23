@@ -3,67 +3,21 @@ use egui::NumExt;
 /// Padding inside the colored rectangle.
 const COLOR_RECT_PADDING: egui::Vec2 = egui::vec2(4.0, 2.0);
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum FilterCheckboxAllowedStates {
-    /// Three states: blank, check, X
-    NeutralShowHide,
-    /// Two states: blank, X
-    NeutralHide,
-}
-pub enum FilterCheckboxState<'a> {
-    /// Indeterminate state representing a mixed group, shown using a dash.
-    Mixed,
-    /// Coherent state, shown using a check for `Some(true)`, an X for
-    /// `Some(false)`, or a blank for `None`.
-    Coherent(&'a mut Option<bool>),
-}
-impl<'a> From<Option<&'a mut Option<bool>>> for FilterCheckboxState<'a> {
-    fn from(value: Option<&'a mut Option<bool>>) -> Self {
-        value.map_or(FilterCheckboxState::Mixed, FilterCheckboxState::Coherent)
-    }
-}
-impl FilterCheckboxState<'_> {
-    pub fn cycle_state_forward(&mut self, allowed_states: FilterCheckboxAllowedStates) {
-        if let FilterCheckboxState::Coherent(state) = self {
-            **state = match allowed_states {
-                FilterCheckboxAllowedStates::NeutralShowHide => match state {
-                    None => Some(true),
-                    Some(true) => Some(false),
-                    Some(false) => None,
-                },
-                FilterCheckboxAllowedStates::NeutralHide => state.is_none().then_some(false),
-            };
-        }
-    }
-    pub fn cycle_state_backward(&mut self, allowed_states: FilterCheckboxAllowedStates) {
-        if let FilterCheckboxState::Coherent(state) = self {
-            **state = match allowed_states {
-                FilterCheckboxAllowedStates::NeutralShowHide => match state {
-                    None => Some(false),
-                    Some(false) => Some(true),
-                    Some(true) => None,
-                },
-                FilterCheckboxAllowedStates::NeutralHide => state.is_none().then_some(false),
-            };
-        }
-    }
-}
-
 /// Checkbox with _four_ states (check, X, dash, empty), an optional colored
 /// rectangle background, and a label.
-pub struct FilterCheckbox<'a> {
-    allowed_states: FilterCheckboxAllowedStates,
-    state: FilterCheckboxState<'a>,
+pub struct FancyCheckbox<'a> {
+    allowed_states: FancyCheckboxAllowedStates,
+    state: FancyCheckboxState<'a>,
     color: Option<egui::Color32>,
     color_label_width: f32,
     text: egui::WidgetText,
     indent: bool,
 }
-impl<'a> FilterCheckbox<'a> {
-    /// Constructs a new multi-state piece filter checkbox.
+impl<'a> FancyCheckbox<'a> {
+    /// Constructs a new multi-state fancy checkbox.
     pub fn new(
-        allowed_states: FilterCheckboxAllowedStates,
-        state: impl Into<FilterCheckboxState<'a>>,
+        allowed_states: FancyCheckboxAllowedStates,
+        state: impl Into<FancyCheckboxState<'a>>,
         text: impl Into<egui::WidgetText>,
     ) -> Self {
         Self {
@@ -89,7 +43,7 @@ impl<'a> FilterCheckbox<'a> {
     }
 }
 /// This implementation is modified from [`egui::Checkbox::ui()`].
-impl egui::Widget for FilterCheckbox<'_> {
+impl egui::Widget for FancyCheckbox<'_> {
     fn ui(mut self, ui: &mut egui::Ui) -> egui::Response {
         let spacing = ui.spacing();
         let indent = if self.indent { spacing.indent } else { 0.0 };
@@ -155,10 +109,10 @@ impl egui::Widget for FilterCheckbox<'_> {
         }
         let ty = egui::Role::CheckBox;
         response.widget_info(|| match &self.state {
-            FilterCheckboxState::Mixed | FilterCheckboxState::Coherent(None) => {
+            FancyCheckboxState::Mixed | FancyCheckboxState::Coherent(None) => {
                 egui::WidgetInfo::labeled(ty, ui.is_enabled(), galley.text())
             }
-            FilterCheckboxState::Coherent(Some(state)) => {
+            FancyCheckboxState::Coherent(Some(state)) => {
                 egui::WidgetInfo::selected(ty, ui.is_enabled(), *state, galley.text())
             }
         });
@@ -214,16 +168,67 @@ impl egui::Widget for FilterCheckbox<'_> {
     }
 }
 
+/// Allowed states for a [`FancyCheckbox`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum FancyCheckboxAllowedStates {
+    /// Three states: blank, check, X
+    NeutralShowHide,
+    /// Two states: blank, X
+    NeutralHide,
+    /// Two states: blank, check (standard checkbox)
+    NeutralCheck,
+}
+pub enum FancyCheckboxState<'a> {
+    /// Indeterminate state representing a mixed group, shown using a dash.
+    Mixed,
+    /// Coherent state, shown using a check for `Some(true)`, an X for
+    /// `Some(false)`, or a blank for `None`.
+    Coherent(&'a mut Option<bool>),
+}
+impl<'a> From<Option<&'a mut Option<bool>>> for FancyCheckboxState<'a> {
+    fn from(value: Option<&'a mut Option<bool>>) -> Self {
+        value.map_or(FancyCheckboxState::Mixed, FancyCheckboxState::Coherent)
+    }
+}
+impl FancyCheckboxState<'_> {
+    pub fn cycle_state_forward(&mut self, allowed_states: FancyCheckboxAllowedStates) {
+        if let FancyCheckboxState::Coherent(state) = self {
+            **state = match allowed_states {
+                FancyCheckboxAllowedStates::NeutralShowHide => match state {
+                    None => Some(true),
+                    Some(true) => Some(false),
+                    Some(false) => None,
+                },
+                FancyCheckboxAllowedStates::NeutralHide => state.is_none().then_some(false),
+                FancyCheckboxAllowedStates::NeutralCheck => state.is_none().then_some(true),
+            };
+        }
+    }
+    pub fn cycle_state_backward(&mut self, allowed_states: FancyCheckboxAllowedStates) {
+        if let FancyCheckboxState::Coherent(state) = self {
+            **state = match allowed_states {
+                FancyCheckboxAllowedStates::NeutralShowHide => match state {
+                    None => Some(false),
+                    Some(false) => Some(true),
+                    Some(true) => None,
+                },
+                FancyCheckboxAllowedStates::NeutralHide => state.is_none().then_some(false),
+                FancyCheckboxAllowedStates::NeutralCheck => state.is_none().then_some(true),
+            };
+        }
+    }
+}
+
 /// Paints the check, X, or mixed glyph inside the checkbox.
 fn paint_checkbox_glyph(
     painter: &egui::Painter,
-    state: &FilterCheckboxState<'_>,
+    state: &FancyCheckboxState<'_>,
     glyph_rect: egui::Rect,
     stroke: egui::Stroke,
 ) {
     match state {
         // Horizontal line
-        FilterCheckboxState::Mixed => {
+        FancyCheckboxState::Mixed => {
             painter.add(egui::Shape::hline(
                 glyph_rect.x_range(),
                 glyph_rect.center().y,
@@ -232,10 +237,10 @@ fn paint_checkbox_glyph(
         }
 
         // Blank
-        FilterCheckboxState::Coherent(None) => (),
+        FancyCheckboxState::Coherent(None) => (),
 
         // Check
-        FilterCheckboxState::Coherent(Some(true)) => {
+        FancyCheckboxState::Coherent(Some(true)) => {
             painter.add(egui::Shape::line(
                 vec![
                     egui::pos2(glyph_rect.left(), glyph_rect.center().y),
@@ -247,7 +252,7 @@ fn paint_checkbox_glyph(
         }
 
         // X
-        FilterCheckboxState::Coherent(Some(false)) => {
+        FancyCheckboxState::Coherent(Some(false)) => {
             painter.add(egui::Shape::line_segment(
                 [glyph_rect.left_top(), glyph_rect.right_bottom()],
                 stroke,
