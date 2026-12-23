@@ -370,7 +370,9 @@ impl PuzzleWidget {
         };
         let puzzle = view.puzzle();
 
-        let (r, target_size) = allocate_puzzle_response(ui, view.downscale_rate());
+        let Some((r, target_size)) = allocate_puzzle_response(ui, view.downscale_rate()) else {
+            return;
+        };
 
         if r.has_focus() {
             if ui.input(|input| input.key_pressed(egui::Key::F5))
@@ -1062,12 +1064,18 @@ fn show_color_edit_popup(
         .ensure_color_scheme_is_valid_for_color_system(&mut view.colors.value, &puzzle.colors);
 }
 
-fn allocate_puzzle_response(ui: &mut egui::Ui, downscale_rate: u32) -> (egui::Response, [u32; 2]) {
+fn allocate_puzzle_response(
+    ui: &mut egui::Ui,
+    downscale_rate: u32,
+) -> Option<(egui::Response, [u32; 2])> {
     // Allocate space in the UI.
     let (egui_rect, target_size) =
         crate::gui::util::rounded_pixel_rect(ui, ui.available_rect_before_wrap(), downscale_rate);
+    if target_size.contains(&0) {
+        return None;
+    }
     let r = ui.allocate_rect(egui_rect, egui::Sense::click_and_drag());
-    (r, target_size)
+    Some((r, target_size))
 }
 
 fn show_status_bar_contents_for_sim(
