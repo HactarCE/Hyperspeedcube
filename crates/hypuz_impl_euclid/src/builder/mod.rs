@@ -258,7 +258,7 @@ impl PuzzleProduct {
     /// Constructs the final puzzle.
     pub fn build(
         &self,
-        _build_ctx: &BuildCtx,
+        build_ctx: &BuildCtx,
         meta: Arc<PuzzleListEntry>,
         colors: Arc<ColorSystem>,
         twists: Arc<TwistSystem>,
@@ -465,6 +465,16 @@ impl PuzzleProduct {
         let mut components = ComponentList::new();
         components.insert(Arc::clone(&geom));
 
+        // Warn when colors/twists IDs are not pinned or are out of date.
+        for factor in &self.factors {
+            if let Some(colors_id) = &factor.colors_id {
+                warn_if_id_outdated::<ColorSystem>(build_ctx, colors_id, warn_fn);
+            }
+            if let Some(twists_id) = &factor.twists_id {
+                warn_if_id_outdated::<TwistSystemProduct>(build_ctx, twists_id, warn_fn);
+            }
+        }
+
         // Check that stable puzzle doesn't depend on unstable colors/twists
         if self.id.base.version.unwrap_or(0) > 0 {
             if colors.id.base.version.unwrap_or(0) == 0 {
@@ -537,6 +547,31 @@ impl PuzzleProduct {
 
     pub fn build_ad_hoc_color_system(&self) -> Result<Arc<ColorSystem>> {
         self.shape.build_ad_hoc_color_system(self.id.clone())
+    }
+}
+
+/// Warns if a catalog ID is missing a version number or is not the latest
+/// version, and checks nested object IDs in generator arguments.
+fn warn_if_id_outdated<T: CatalogObject>(
+    build_ctx: &BuildCtx,
+    id: &CatalogId,
+    warn_fn: &mut impl FnMut(eyre::Report),
+) {
+    let type_name = T::catalog_type_name();
+
+    let Some(latest_version) = build_ctx
+        .get_generator::<T>(&id.base.word)
+        .and_then(|g| g.id.version)
+    else {
+        warn_fn(eyre!("error getting version for {type_name} `{id}`"));
+        return;
+    };
+
+    if id.base.version != Some(latest_version) {
+        warn_fn(eyre!(
+            "{} `{id}` is not pinned to the latest version (latest is `@{latest_version}`)",
+            T::catalog_type_name()
+        ));
     }
 }
 
