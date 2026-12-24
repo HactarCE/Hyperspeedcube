@@ -463,7 +463,7 @@ impl FnValue {
 
             #[cfg(debug_assertions)]
             if let FnDebugInfo::Internal(name) = overload.debug_info {
-                panic!("error in internal {name:?}: {error:?}")
+                panic!("conflicting overloads for internal function {name:?}: {error:?}")
             }
 
             return Err(error);
