@@ -160,6 +160,7 @@ pub enum PaletteColor {
         total: usize,
     },
 }
+#[cfg(feature = "hyperkdl")]
 hyperkdl::impl_node_contents_schema_via_proxy!(
     PaletteColor,
     hyperkdl::SingleArgument<hyperkdl::StringProxy>,
