@@ -1,4 +1,4 @@
-//! Log file format schemas.
+//! Versioned log file schemas.
 
 use std::str::FromStr;
 
@@ -46,8 +46,7 @@ impl latest::LogFile {
     /// Serializes the log file to a string.
     pub fn serialize(&self) -> String {
         let mut doc = self.to_kdl_doc();
-        doc.nodes_mut()
-            .insert(0, kdl::KdlNode::new(super::MAGIC_STRING));
+        doc.nodes_mut().insert(0, kdl::KdlNode::new(MAGIC_STRING));
         doc.nodes_mut().insert(1, {
             let mut node = kdl::KdlNode::new("version");
             node.push(kdl::KdlEntry::new(latest::LOG_FILE_VERSION));

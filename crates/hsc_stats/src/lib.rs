@@ -1,58 +1,12 @@
 //! Database of personal bests.
 
-use std::str::FromStr;
-
 use eyre::Result;
 use hyperkdl::Warning;
-use kdl::KdlDocument;
-
-/// Error returned when deserializing a stats file fails.
-pub type Error = hsc_log::Error;
 
 mod schema;
+
 pub use schema::latest::*;
-
-/// Deserializes a statistics file from a string, automatically migrating it to
-/// the latest version.
-pub fn deserialize(s: &str) -> std::result::Result<(schema::latest::StatsDb, Vec<Warning>), Error> {
-    let mut doc = KdlDocument::from_str(s)?;
-
-    let mut warnings = vec![];
-
-    let stats = match remove_kdl_version_number(&mut doc) {
-        None => schema::v1::deserialize(doc, &mut warnings)?,
-        Some((version, version_span)) => {
-            if version > schema::latest::STATS_FILE_VERSION {
-                warnings.push(Warning {
-                    span: version_span,
-                    msg: "This file was saved using a newer version, and might not load correctly"
-                        .to_owned(),
-                });
-            }
-
-            match version {
-                2 => schema::v2::deserialize(doc, &mut warnings)?,
-                _ => return Err(Error::UnsupportedVersion),
-            }
-        }
-    };
-
-    Ok((stats, warnings))
-}
-
-/// Removes the `version` node from the document and returns its version number
-/// and span.
-fn remove_kdl_version_number(
-    doc: &mut KdlDocument,
-) -> Option<(i128, hyperkdl::miette::SourceSpan)> {
-    let nodes = doc.nodes_mut();
-    let version_node_index = nodes
-        .iter_mut()
-        .position(|node| node.name().value() == "version")?;
-    let version_node = nodes.remove(version_node_index);
-    let version_number = version_node.entries().iter().next()?.value().as_integer()?;
-    Some((version_number, version_node.span()))
-}
+pub use schema::{Error, MAGIC_STRING, deserialize};
 
 /// Saves the statistics file, overwriting the existing one.
 pub fn save(stats: &StatsDb) -> Result<()> {

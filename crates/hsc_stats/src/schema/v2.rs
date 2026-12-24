@@ -15,9 +15,6 @@ use kdl::{KdlDocument, KdlEntry, KdlNode};
 
 use crate::Error;
 
-/// Magic string that appears at the start of the stats file.
-pub const MAGIC_STRING: &str = "HyperspeedcubeStats";
-
 /// Statistics file version. This **MUST** be incremented whenever breaking
 /// changes are made to the statistics file format.
 pub const STATS_FILE_VERSION: i128 = 2;
@@ -42,22 +39,6 @@ pub struct StatsDb {
     pub puzzles: BTreeMap<String, PuzzlePBs>,
 }
 impl StatsDb {
-    /// Serializes the PB database to a string.
-    pub fn serialize(&self) -> String {
-        let mut doc = self.to_kdl_doc();
-
-        doc.nodes_mut().insert(0, KdlNode::new(MAGIC_STRING));
-        doc.nodes_mut().insert(1, {
-            let mut node = KdlNode::new("version");
-            node.push(KdlEntry::new(STATS_FILE_VERSION));
-            node
-        });
-
-        doc.autoformat();
-
-        doc.to_string()
-    }
-
     /// Updates the `last_modified` time to now.
     pub fn update_last_modified_time(&mut self) {
         self.last_modified = Some(Timestamp::now());
