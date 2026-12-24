@@ -9,7 +9,10 @@ use hyperpuzzle::{CatalogId, CatalogObject, ColorSystem, PerColor, Puzzle, Puzzl
 /// stats file, solves directory, and preferences.
 #[derive(Debug)]
 pub enum MigrationCheck {
-    Checking(mpsc::Receiver<MigrationPlan>),
+    Checking {
+        rx: mpsc::Receiver<MigrationPlan>,
+        display_if_empty: bool,
+    },
     ModalOpen(MigrationPlan),
     Dismissed,
 }
@@ -18,9 +21,13 @@ impl MigrationCheck {
     /// Advances the migration check state machine, opening the modal if the
     /// background check finished and found migrations to apply.
     pub fn poll(&mut self) {
-        if let Self::Checking(rx) = self {
+        if let Self::Checking {
+            rx,
+            display_if_empty,
+        } = self
+        {
             match rx.try_recv() {
-                Ok(plan) if plan.is_trivial() => *self = Self::Dismissed,
+                Ok(plan) if plan.is_trivial() && !*display_if_empty => *self = Self::Dismissed,
                 Ok(plan) => *self = Self::ModalOpen(plan),
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -31,7 +38,11 @@ impl MigrationCheck {
         }
     }
 
-    pub fn new(prefs: &hsc_prefs::Preferences, stats: &hsc_stats::StatsDb) -> Self {
+    pub fn new(
+        prefs: &hsc_prefs::Preferences,
+        stats: &hsc_stats::StatsDb,
+        display_if_empty: bool,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
 
         let mut prefs_color_system_ids = HashSet::<String>::new();
@@ -92,7 +103,10 @@ impl MigrationCheck {
             _ = tx.send(remap); // ignore errors
         });
 
-        Self::Checking(rx)
+        Self::Checking {
+            rx,
+            display_if_empty,
+        }
     }
 }
 

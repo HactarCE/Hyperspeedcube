@@ -273,7 +273,8 @@ fn draw_menu_buttons(ui: &mut egui::Ui, app_ui: &mut AppUi) {
         }
         if ui.button(L.menu.settings.migrate).clicked() {
             ui.close();
-            app_ui.app.migration_check = MigrationCheck::new(&app_ui.app.prefs, &app_ui.app.stats);
+            app_ui.app.migration_check =
+                MigrationCheck::new(&app_ui.app.prefs, &app_ui.app.stats, true);
         }
         ui.separator();
 

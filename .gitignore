@@ -15,5 +15,5 @@ lint_output.txt
 hsc2-prefs*
 hsc2-stats*
 hsc2-token
-solves/
+solves*/
 crash_*.log

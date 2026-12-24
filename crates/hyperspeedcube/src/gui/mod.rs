@@ -149,37 +149,28 @@ impl AppUi {
 
         self.app.migration_check.poll();
 
-        let mut migration_action = None;
+        let mut run_migration = false;
         if let MigrationCheck::ModalOpen(migration_plan) = &mut self.app.migration_check {
-            egui::Modal::new(unique_id!()).show(ui, |ui| {
+            let r = egui::Modal::new(unique_id!()).show(ui, |ui| {
                 let target_size = egui::vec2(700.0, 600.0);
                 ui.set_max_size(
                     target_size.at_most(ui.content_rect().size() - egui::Vec2::splat(64.0)),
                 );
-                migration_action = crate::gui::modals::MigrationModal(migration_plan).show(ui);
+                run_migration = crate::gui::modals::MigrationModal(migration_plan).show(ui);
             });
-        }
-
-        if let Some(action) = migration_action {
-            match action {
-                MigrationModalAction::Migrate => {
-                    if let MigrationCheck::ModalOpen(migration_plan) =
-                        std::mem::replace(&mut self.app.migration_check, MigrationCheck::Dismissed)
-                    {
-                        match migration_plan.apply(&mut self.app.prefs, &mut self.app.stats) {
-                            Ok(()) => {
-                                self.app.prefs.save(crate::PROGRAM.version.as_deref());
-                                if let Err(e) = hsc_stats::save(&self.app.stats) {
-                                    log::error!("Error saving stats after migration: {e:?}");
-                                }
-                            }
-                            Err(e) => log::error!("Error applying migrations: {e:?}"),
+            if run_migration {
+                match migration_plan.apply(&mut self.app.prefs, &mut self.app.stats) {
+                    Ok(()) => {
+                        self.app.prefs.save(crate::PROGRAM.version.as_deref());
+                        if let Err(e) = hsc_stats::save(&self.app.stats) {
+                            log::error!("Error saving stats after migration: {e:?}");
                         }
                     }
+                    Err(e) => log::error!("Error applying migrations: {e:?}"),
                 }
-                MigrationModalAction::Dismiss => {
-                    self.app.migration_check = MigrationCheck::Dismissed;
-                }
+            }
+            if r.should_close() && !r.response.clicked_elsewhere() {
+                self.app.migration_check = MigrationCheck::Dismissed;
             }
         }
 
@@ -315,7 +306,7 @@ impl AppUi {
                         );
                         solve_summary_modal.show(ui, &mut self.app);
                     });
-                    if r.should_close() {
+                    if r.should_close() && !r.response.clicked_elsewhere() {
                         self.solve_summary_modal = None;
                     }
                 }

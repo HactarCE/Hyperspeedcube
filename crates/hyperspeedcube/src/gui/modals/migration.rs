@@ -16,23 +16,27 @@ const SINGLE_COLUMN_WIDTH_THRESHOLD: f32 = 500.0;
 pub struct MigrationModal<'a>(pub &'a mut MigrationPlan);
 
 impl MigrationModal<'_> {
-    /// Shows the modal contents.
-    pub fn show(&mut self, ui: &mut egui::Ui) -> Option<MigrationModalAction> {
-        let mut action = None;
+    /// Shows the modal contents. Returns `true` if the migration should run.
+    pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut run_migration = false;
 
         super::show_modal(ui, L.migration.title, MIN_WIDTH, |ui| {
             if ui.available_width() > SINGLE_COLUMN_WIDTH_THRESHOLD {
                 ui.columns(2, |uis| {
-                    self.show_action_ui(&mut uis[0], false, &mut action);
+                    self.show_action_ui(&mut uis[0], false, &mut run_migration);
                     self.show_explanation(&mut uis[1], false);
                 });
             } else {
                 self.show_explanation(ui, true);
-                self.show_action_ui(ui, true, &mut action);
+                self.show_action_ui(ui, true, &mut run_migration);
             }
         });
 
-        action
+        if run_migration {
+            ui.close();
+        }
+
+        run_migration
     }
 
     fn show_explanation(&self, ui: &mut egui::Ui, is_single_column: bool) {
@@ -61,7 +65,7 @@ impl MigrationModal<'_> {
         &mut self,
         ui: &mut egui::Ui,
         is_single_column: bool,
-        action: &mut Option<MigrationModalAction>,
+        run_migration: &mut bool,
     ) {
         let plan = &mut *self.0;
 
@@ -147,11 +151,9 @@ impl MigrationModal<'_> {
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().button_padding += egui::vec2(8.0, 8.0);
-                        if ui.button(L.migration.migrate).clicked() {
-                            *action = Some(MigrationModalAction::Migrate);
-                        }
+                        *run_migration |= ui.button(L.migration.migrate).clicked();
                         if ui.button(L.migration.dismiss).clicked() {
-                            *action = Some(MigrationModalAction::Dismiss);
+                            ui.close();
                         }
                     });
                 });

@@ -41,7 +41,7 @@ impl App {
         let stats = hsc_stats::load();
         let leaderboards = LeaderboardsClientState::load();
 
-        let migration_check = MigrationCheck::new(&prefs, &stats);
+        let migration_check = MigrationCheck::new(&prefs, &stats, false);
 
         let animation_prefs = prefs
             .animation
