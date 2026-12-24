@@ -92,7 +92,12 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_simplex_move,
 )
-add_color_system_migration("4_simplex", [], fn() { "4simplex" }, migrate_color_fn = migrate_simplex_point)
+add_color_system_migration(
+    "4_simplex@1",
+    [],
+    fn() { "4simplex" },
+    migrate_color_fn = migrate_simplex_point,
+)
 
 // Duoprisms (4D)
 fn migrate_duoprism_point(s: Str) -> Str {
@@ -140,7 +145,12 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_duoprism_move,
 )
-add_color_system_migration("polygonal_duoprism", [Int, Int], fn(a, b) { "sum(ngon(${a}),ngon(${b}))" }, migrate_color_fn = migrate_duoprism_move)
+add_color_system_migration(
+    "polygonal_duoprism@1",
+    [Int, Int],
+    fn(a, b) { "sum(ngon(${a}),ngon(${b}))" },
+    migrate_color_fn = migrate_duoprism_move,
+)
 
 // Prisms (3D)
 fn migrate_prism_point(s: Str) -> Str {
@@ -173,4 +183,9 @@ add_puzzle_migration(
     engine = "euclid",
     migrate_move_fn = migrate_prism_move,
 )
-add_color_system_migration("polygonal_prism", [Int], fn(n) { "sum(ngon(${b}),line)" }, migrate_color_fn = migrate_prism_point)
+add_color_system_migration(
+    "polygonal_prism@1",
+    [Int],
+    fn(n) { "sum(ngon(${b}),line)" },
+    migrate_color_fn = migrate_prism_point,
+)

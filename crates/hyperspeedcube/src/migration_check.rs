@@ -187,7 +187,20 @@ impl MigrationPlan {
                     .map(|(new_id, _)| new_id.clone())
             },
             |id| color_names.get(id),
-            |_old_id, name| None, // TODO: migrate color names
+            |old_id, name| {
+                let migrated_color_system = catalog
+                    .build_blocking::<ColorSystem>(&old_id.parse().ok()?)
+                    .ok()?;
+                Some(
+                    migrated_color_system
+                        .migrations
+                        .iter()
+                        .try_fold(name.to_string(), |prev_name, f| {
+                            (f.migrate_color)(prev_name).ok()
+                        })?
+                        .into(),
+                )
+            },
             |_old_id, name| None, // TODO: migrate color names
             |_old_id, name| None, // TODO: migrate piece type names
         );

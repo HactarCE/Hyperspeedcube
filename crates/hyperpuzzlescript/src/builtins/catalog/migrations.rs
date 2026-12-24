@@ -3,15 +3,15 @@ use std::sync::Arc;
 use ecow::string::ToEcoString;
 use eyre::eyre;
 use hypuz_core::{
-    BuildCtx, CatalogBuilder, GeneratorParam, GeneratorParamType, TwistMigration,
-    TypedCatalogIdValue, VersionedCatalogWord,
+    BuildCtx, CatalogBuilder, ColorMigration, ColorSystem, GeneratorParam, GeneratorParamType,
+    TwistMigration, TypedCatalogIdValue, VersionedCatalogWord,
 };
 use itertools::Itertools;
 
 use crate::engine::HpsRedirect;
 use crate::{
     BUILTIN_SPAN, Builtins, ErrorExt, EvalRequestTx, FnValue, Map, Result, Scope, Spanned, Type,
-    ValueData,
+    Value, ValueData,
 };
 
 /// Adds the built-in functions.
@@ -153,6 +153,76 @@ pub fn define_in(
             engine
                 .add_redirects(&cat, hps_redirect, Some(Arc::new(make_opt_twist_migration)))
                 .map_err(|e| e.to_full_diagnostic(ctx.caller_span))?;
+        }
+    ])?;
+
+    let cat = catalog.clone();
+    let tx = eval_tx.clone();
+    builtins.set_fns(hps_fns![
+        /// Adds a migration from an old color system ID to a new color system
+        /// ID.
+        ///
+        /// The ID pattern is like a catalog ID, except that `*` wildcards match
+        /// any ID value. For example, `product([ngon(*),*])` matches any
+        /// product of an `ngon` with another color system.
+        ///
+        /// `migrate_id_fn` is a function that takes the parameter values as
+        /// arguments and returns the new ID as a string.
+        ///
+        /// ## Color migration
+        ///
+        /// `migrate_color_fn` is a function that takes a string (color name) as
+        /// an argument and returns a string representing the same color for the
+        /// migrated puzzle.
+        #[kwargs(
+            migrate_color_fn: Option<Spanned<Arc<FnValue>>>,
+        )]
+        fn add_color_system_migration(
+            ctx: EvalCtx,
+            id: Spanned<String>,
+            param_types: Vec<Spanned<Type>>,
+            migrate_id_fn: Spanned<Arc<FnValue>>,
+        ) -> () {
+            let hps_redirect = hps_redirect_from_args(&tx, id, param_types, migrate_id_fn)?;
+
+            let tx = tx.clone();
+            let make_opt_color_migration = move |build_ctx: &BuildCtx| -> Option<ColorMigration> {
+                let (color_migration_fn, color_migration_fn_span) = migrate_color_fn.clone()?;
+                let tx = tx.clone();
+
+                let mut scope = Scope::default();
+                scope.special.id = Some(build_ctx.id().to_eco_string());
+                let scope = Arc::new(scope);
+
+                let migrate_color = move |color_name: String| -> eyre::Result<String> {
+                    let color_migration_fn = Arc::clone(&color_migration_fn);
+                    tx.eval_blocking(Arc::clone(&scope), move |ctx| {
+                        // IIFE to mimic try_block
+                        (|| {
+                            color_migration_fn
+                                .call(
+                                    color_migration_fn_span,
+                                    ctx,
+                                    vec![Value::new(color_name, BUILTIN_SPAN)],
+                                    Map::new(),
+                                )?
+                                .to::<String>()
+                        })()
+                        .map_err(|e| {
+                            ctx.runtime.report_diagnostic(e);
+                            eyre!("error executing color migration; see HPS logs")
+                        })
+                    })?
+                };
+                Some(ColorMigration {
+                    migrate_color: Arc::new(migrate_color),
+                })
+            };
+
+            cat.add::<ColorSystem>(
+                hps_redirect.make_generator(Some(Arc::new(make_opt_color_migration))),
+            )
+            .at(ctx.caller_span)?;
         }
     ])?;
 

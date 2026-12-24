@@ -26,7 +26,7 @@ impl CatalogObject for Puzzle {
 }
 
 impl CatalogObject for ColorSystem {
-    type MigrationData = ();
+    type MigrationData = crate::ColorMigration;
 
     fn catalog_type_name() -> &'static str {
         "color system"
