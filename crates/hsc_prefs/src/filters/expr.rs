@@ -282,7 +282,7 @@ impl FilterExpr {
                     .map_or(filter_expr_string.len(), |offset| i + 1 + offset);
                 out.push('\'');
                 let old_name = &filter_expr_string[i + 1..end];
-                let new_name = migrate_piece_type_name(&old_name);
+                let new_name = migrate_piece_type_name(old_name);
                 out.push_str(new_name.as_deref().unwrap_or(old_name));
                 i = end;
             } else if hypuz_core::notation::charsets::is_family_char(c) {

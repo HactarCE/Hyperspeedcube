@@ -170,6 +170,7 @@ impl egui::Widget for FancyCheckbox<'_> {
 
 /// Allowed states for a [`FancyCheckbox`].
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[expect(clippy::enum_variant_names)] // "neutral" is semantically important
 pub enum FancyCheckboxAllowedStates {
     /// Three states: blank, check, X
     NeutralShowHide,

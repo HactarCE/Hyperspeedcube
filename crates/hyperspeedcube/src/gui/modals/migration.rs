@@ -170,7 +170,7 @@ pub enum MigrationModalAction {
 fn common_checkbox_state(migrations: &BTreeMap<String, (String, bool)>) -> Option<Option<bool>> {
     let mut iter = migrations
         .values()
-        .map(|(_, selected)| if *selected { Some(true) } else { None });
+        .map(|(_, selected)| selected.then_some(true));
     let first = iter.next()?;
     iter.all(|state| state == first).then_some(first)
 }

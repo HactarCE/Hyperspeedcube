@@ -281,7 +281,7 @@ impl Preferences {
                 if new_id != old_id {
                     let new_color_names = color_names_in_color_system(&new_id);
                     color_system_prefs.migrate(new_color_names, |c| {
-                        migrate_color_name_from_color_system(&old_id, &c)
+                        migrate_color_name_from_color_system(&old_id, c)
                     });
                 }
                 (new_id, color_system_prefs)

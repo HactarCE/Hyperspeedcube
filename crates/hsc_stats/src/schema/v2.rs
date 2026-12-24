@@ -11,7 +11,7 @@ use hsc_paths::NoPaths;
 use hyperkdl::{DocSchema, Warning};
 use hypuz_core::Timestamp;
 use hypuz_core::verification::SolveVerification;
-use kdl::{KdlDocument, KdlEntry, KdlNode};
+use kdl::KdlDocument;
 
 use crate::Error;
 

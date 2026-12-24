@@ -32,7 +32,7 @@ impl MigrationCheck {
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(mpsc::TryRecvError::Disconnected) => {
                     log::error!("migration channel disconnected");
-                    *self = Self::Dismissed
+                    *self = Self::Dismissed;
                 }
             }
         }
