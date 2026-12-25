@@ -1,6 +1,6 @@
 use std::any::Any;
 
-use hyperpuzzle::euclid::ProductPuzzleState;
+use hyperpuzzle::euclid::JumblingProductPuzzleState;
 
 use crate::PuzzleSimulation;
 
@@ -36,7 +36,7 @@ fn test_zeta12_twist_migration(
             hypuz_notation::parse_notation(unwrap_twists(&sim.serialize(false).log[0]), features)
                 .unwrap();
         let expected = hypuz_notation::parse_notation(expected_migrated_twists, features).unwrap();
-        let puzzle_state: &ProductPuzzleState = (sim.puzzle() as &dyn Any).downcast_ref().unwrap();
+        let puzzle_state: &JumblingProductPuzzleState = (sim.puzzle() as &dyn Any).downcast_ref().unwrap();
         for (actual, expected) in itertools::zip_eq(actual, expected) {
             assert!(
                 puzzle_state.twist_eq(actual.as_move().unwrap(), expected.as_move().unwrap())?,

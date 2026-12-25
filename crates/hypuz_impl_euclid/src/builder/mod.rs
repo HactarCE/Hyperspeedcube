@@ -37,7 +37,7 @@ pub use vantage_set::{
 
 use crate::{
     FactorPuzzleSpec, LayerMap, NamedPoint, NdEuclidAxisVectors, NdEuclidPuzzleGeometry,
-    PerAxisOrbit, ProductPuzzleState, SymmetricTwistSystemComponent,
+    PerAxisOrbit, JumblingProductPuzzleState, SymmetricTwistSystemComponent,
 };
 
 #[derive(Debug)]
@@ -376,7 +376,7 @@ impl PuzzleProduct {
                         [axis_orbit_index]
                         .jumble_data
                     && let Some(state) =
-                        (state as &dyn Any).downcast_ref::<crate::ProductPuzzleState>()
+                        (state as &dyn Any).downcast_ref::<crate::JumblingProductPuzzleState>()
                     && let Some(jumble_states) = &state.axis_jumble_states
                     && let Some(first_layer) = layer_mask.iter().next()
                     // TODO: only allow stops that are valid on all layers
@@ -524,7 +524,7 @@ impl PuzzleProduct {
             axis_layers: Arc::clone(&axis_layers),
             twists,
             new: Box::new(move |ty| {
-                ProductPuzzleState {
+                JumblingProductPuzzleState {
                     ty,
                     geom: Arc::clone(&geom),
                     twists: Arc::clone(&symmetric_twist_system_component),

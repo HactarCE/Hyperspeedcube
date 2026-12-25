@@ -1,17 +1,19 @@
 use std::sync::Arc;
 
+use hypergroup::GroupElementId;
 use hypermath::prelude::*;
 use hypuz_core::prelude::*;
 use itertools::Itertools;
 
+use super::NdEuclidPuzzleStateRenderData;
 use crate::{
-    Attitude, IntersectedLayers, JumbleStop, LayerMap, NdEuclidAxisVectors,
-    NdEuclidPuzzleAnimation, NdEuclidPuzzleGeometry, SymmetricTwistSystemComponent,
+    IntersectedLayers, JumbleStop, LayerMap, NdEuclidAxisVectors, NdEuclidPuzzleAnimation,
+    NdEuclidPuzzleGeometry, SymmetricTwistSystemComponent,
 };
 
-/// Instance of a product puzzle with a particular state.
+/// Instance of a jumbling product puzzle with a particular state.
 #[derive(Debug, Clone)]
-pub struct ProductPuzzleState {
+pub struct JumblingProductPuzzleState {
     pub(crate) ty: Arc<Puzzle>,
     pub(crate) geom: Arc<NdEuclidPuzzleGeometry>,
     pub(crate) twists: Arc<SymmetricTwistSystemComponent>,
@@ -21,10 +23,10 @@ pub struct ProductPuzzleState {
     /// Current jumble stop for each layer on each axis, or `None` if this
     /// puzzle has no jumbling.
     pub(crate) axis_jumble_states: Option<PerAxis<PerLayer<JumbleStop>>>,
-    pub(crate) piece_attitudes: PerPiece<Attitude>,
+    pub(crate) piece_attitudes: PerPiece<JumblingAttitude>,
 }
 
-impl PuzzleState for ProductPuzzleState {
+impl PuzzleState for JumblingProductPuzzleState {
     fn ty(&self) -> &Arc<Puzzle> {
         &self.ty
     }
@@ -41,7 +43,7 @@ impl PuzzleState for ProductPuzzleState {
             .twists
             .resolve_twist(twist)
             .map_err(|e| TwistError::UnknownWithReason(twist.clone(), e.to_string()))?;
-        let attitude_delta = Attitude {
+        let attitude_delta = JumblingAttitude {
             element: resolved.group_elem,
             jumble_offset: resolved.jumble_offset_motor(&self.twists.axis_vectors),
         };
@@ -136,12 +138,8 @@ impl PuzzleState for ProductPuzzleState {
     }
 
     fn render_data(&self) -> BoxDynPuzzleStateRenderData {
-        NdEuclidPuzzleStateRenderData {
-            piece_transforms: self
-                .piece_attitudes
-                .map_ref(|_, e| e.motor(&self.twists.group)),
-        }
-        .into()
+        let piece_transforms = self.piece_transforms();
+        NdEuclidPuzzleStateRenderData { piece_transforms }.into()
     }
 
     fn animated_render_data(
@@ -167,7 +165,7 @@ impl PuzzleState for ProductPuzzleState {
     }
 }
 
-impl ProductPuzzleState {
+impl JumblingProductPuzzleState {
     /// Returns the attitude of each piece.
     fn piece_transforms(&self) -> PerPiece<pga::Motor> {
         self.piece_attitudes
@@ -232,10 +230,70 @@ impl ProductPuzzleState {
     }
 }
 
-/// Puzzle render data for an N-dimensional Euclidean puzzle.
-pub struct NdEuclidPuzzleStateRenderData {
-    /// Transform for each piece.
-    pub piece_transforms: PerPiece<pga::Motor>,
+#[derive(Debug, Clone)]
+struct JumblingAttitude {
+    jumble_offset: Option<pga::Motor>,
+    element: GroupElementId,
 }
 
-impl PuzzleStateRenderData for NdEuclidPuzzleStateRenderData {}
+impl Default for JumblingAttitude {
+    fn default() -> Self {
+        Self::from(GroupElementId::IDENTITY)
+    }
+}
+
+impl From<GroupElementId> for JumblingAttitude {
+    fn from(value: GroupElementId) -> Self {
+        Self {
+            jumble_offset: None,
+            element: value,
+        }
+    }
+}
+
+impl JumblingAttitude {
+    fn compose(&self, other: &Self, group: &hypergroup::IsometryGroup) -> Self {
+        let j1 = self.jumble_offset.as_ref();
+        let j2 = other.jumble_offset.as_ref();
+
+        // j1 e1 j2 e2
+        // = (j1 (e1 j2 e1')) (e1 e2)
+        let mut jumble_offset = hypermath::util::merge_options(
+            j1.cloned(),
+            j2.map(|j| group.motor(self.element).transform(j)),
+            |a, b| a * b,
+        );
+        let mut element = group.compose(self.element, other.element);
+        if let Some(j) = &jumble_offset
+            && let Some(unjumbled) = group.element_from_motor(j)
+        {
+            // simplify!
+            jumble_offset = None;
+            element = group.compose(unjumbled, element);
+        }
+        Self {
+            jumble_offset,
+            element,
+        }
+    }
+
+    fn motor(&self, group: &hypergroup::IsometryGroup) -> pga::Motor {
+        match &self.jumble_offset {
+            Some(j) => j * group.motor(self.element),
+            None => group.motor(self.element),
+        }
+    }
+
+    fn inverse(&self, group: &hypergroup::IsometryGroup) -> Self {
+        // (j1 e1)'
+        // = e1' j1'
+        // = (e1' j1' e1) e1'
+        Self {
+            jumble_offset: self
+                .jumble_offset
+                .as_ref()
+                .map(|j| group.motor(self.element).reverse().transform(&j.reverse())),
+            element: group.inverse(self.element),
+        }
+    }
+}

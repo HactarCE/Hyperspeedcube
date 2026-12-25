@@ -44,7 +44,7 @@ pub use named_point::{NamedPoint, NamedPointSet, PerNamedPoint};
 pub use placeholder::PLACEHOLDER_PUZZLE;
 pub use spec::*;
 pub use stabilizer_family::StabilizerFamily;
-pub use state::{NdEuclidPuzzleStateRenderData, ProductPuzzleState};
+pub use state::{JumblingProductPuzzleState, NdEuclidPuzzleStateRenderData};
 pub use twist_system::{
     AxisOrbitJumbleData, JumbleStop, JumbleStopInfo, JumbleTransform, PerJumbleStop,
     SymmetricTwistSystemAxisOrbit, SymmetricTwistSystemComponent, UniqueMinimalClockwiseGenerator,
@@ -380,74 +380,6 @@ fn add_color_systems_to_catalog(catalog: &hypuz_core::CatalogBuilder) -> Result<
     }))?;
 
     Ok(())
-}
-
-#[derive(Debug, Clone)]
-struct Attitude {
-    jumble_offset: Option<Motor>,
-    element: GroupElementId,
-}
-
-impl Default for Attitude {
-    fn default() -> Self {
-        Self::from(GroupElementId::IDENTITY)
-    }
-}
-
-impl From<GroupElementId> for Attitude {
-    fn from(value: GroupElementId) -> Self {
-        Self {
-            jumble_offset: None,
-            element: value,
-        }
-    }
-}
-
-impl Attitude {
-    fn compose(&self, other: &Self, group: &hypergroup::IsometryGroup) -> Self {
-        let j1 = self.jumble_offset.as_ref();
-        let j2 = other.jumble_offset.as_ref();
-
-        // j1 e1 j2 e2
-        // = (j1 (e1 j2 e1')) (e1 e2)
-        let mut jumble_offset = hypermath::util::merge_options(
-            j1.cloned(),
-            j2.map(|j| group.motor(self.element).transform(j)),
-            |a, b| a * b,
-        );
-        let mut element = group.compose(self.element, other.element);
-        if let Some(j) = &jumble_offset
-            && let Some(unjumbled) = group.element_from_motor(j)
-        {
-            // simplify!
-            jumble_offset = None;
-            element = group.compose(unjumbled, element);
-        }
-        Self {
-            jumble_offset,
-            element,
-        }
-    }
-
-    fn motor(&self, group: &hypergroup::IsometryGroup) -> Motor {
-        match &self.jumble_offset {
-            Some(j) => j * group.motor(self.element),
-            None => group.motor(self.element),
-        }
-    }
-
-    fn inverse(&self, group: &hypergroup::IsometryGroup) -> Self {
-        // (j1 e1)'
-        // = e1' j1'
-        // = (e1' j1' e1) e1'
-        Self {
-            jumble_offset: self
-                .jumble_offset
-                .as_ref()
-                .map(|j| group.motor(self.element).reverse().transform(&j.reverse())),
-            element: group.inverse(self.element),
-        }
-    }
 }
 
 fn named_point_autonames() -> impl Iterator<Item = Str> {
