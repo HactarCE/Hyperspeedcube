@@ -2922,6 +2922,7 @@ dependencies = [
 name = "hyperpuzzle"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "eyre",
  "hsc_log",
  "hyperpuzzlescript",

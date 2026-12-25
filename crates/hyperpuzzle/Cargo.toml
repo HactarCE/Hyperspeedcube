@@ -26,9 +26,14 @@ parking_lot.workspace = true
 [dev-dependencies]
 hsc_log.workspace = true
 
+criterion.workspace = true
 pretty_assertions.workspace = true
 eyre.workspace = true
 
 [features]
 ecolor = ["hypuz_core/ecolor"]
 oklab = ["hypuz_core/oklab"]
+
+[[bench]]
+name = "random_move_bench"
+harness = false

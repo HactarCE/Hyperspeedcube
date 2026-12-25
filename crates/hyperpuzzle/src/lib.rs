@@ -29,6 +29,8 @@
 
 use std::sync::{Arc, LazyLock, mpsc};
 
+#[cfg(test)]
+use criterion as _;
 pub use hypuz_core as core;
 pub use hypuz_core::*;
 pub use hypuz_impl_euclid as euclid;
