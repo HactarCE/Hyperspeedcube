@@ -10,11 +10,11 @@ use crate::{Group, GroupElementId};
 #[derive(Debug, Clone)]
 pub struct Subgroup {
     /// Group that the subgroup belongs to.
-    pub overgroup: Group,
+    pub(crate) overgroup: Group,
     /// Number of elements in the subgroup.
-    pub element_count: usize,
+    pub(crate) element_count: usize,
     /// Generating set for the subgroup.
-    pub generators: SmallVec<[GroupElementId; 4]>,
+    pub(crate) generators: SmallVec<[GroupElementId; 4]>,
 }
 
 impl Subgroup {
@@ -36,6 +36,19 @@ impl Subgroup {
             element_count: elements.len(),
             generators,
         }
+    }
+
+    /// Returns the group that the subgroup belongs to.
+    pub fn overgroup(&self) -> &Group {
+        &self.overgroup
+    }
+    /// Returns the number of elements in the subgroup.
+    pub fn element_count(&self) -> usize {
+        self.element_count
+    }
+    /// Returns a generating set for the subgroup.
+    pub fn generators(&self) -> &[GroupElementId] {
+        &self.generators
     }
 
     /// Returns whether the subgroup is trivial (contains only the identity).

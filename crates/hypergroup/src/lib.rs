@@ -12,6 +12,7 @@ mod group;
 mod orbit_helpers;
 mod primitives;
 mod subgroup_action;
+mod subgroup_set;
 
 pub use action::GroupAction;
 pub use constraints::{
@@ -30,6 +31,7 @@ use primitives::{
     AbstractGroupActionLut, AbstractGroupLut, AbstractGroupLutBuilder, AbstractSubgroup, EggTable,
 };
 pub use subgroup_action::SubgroupAction;
+pub use subgroup_set::SubgroupSet;
 
 /// Recommended limit for group construction.
 pub const ORBIT_LIMIT: usize = 100_000;

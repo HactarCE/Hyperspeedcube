@@ -21,6 +21,8 @@ pub enum GroupError {
     BadGroupStructure,
     #[error("bad inverse; inverse of {0} is {1} but inverse of {1} is {2}")]
     BadInverse(GroupElementId, GroupElementId, GroupElementId),
+    #[error("subgroup generator {0} spans multiple factor groups")]
+    SubgroupGeneratorSpansFactors(GroupElementId),
 
     #[error("missing point {0}")]
     MissingPoint(String),
